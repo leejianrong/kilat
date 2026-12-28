@@ -1,0 +1,419 @@
+// Copyright 2026 Kilat contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The model behind the loop: any OpenAI-compatible chat endpoint with image input (ADR-0005).
+
+use std::time::Duration;
+
+use base64::Engine;
+use serde_json::{json, Value};
+
+use crate::action::Action;
+
+const RETRIES: u32 = 2;
+const BACKOFF: Duration = Duration::from_millis(500);
+
+const SYSTEM_PROMPT: &str = "You control a computer by looking at screenshots. Each turn you get the latest screenshot; \
+reply with exactly one action as a JSON object. Coordinates are pixels of the screenshot you were given, origin top-left. \
+Actions: {\"action\":\"click\",\"x\":N,\"y\":N,\"button\":\"left|right\",\"double\":false}, \
+{\"action\":\"drag\",\"from_x\":N,\"from_y\":N,\"to_x\":N,\"to_y\":N}, \
+{\"action\":\"scroll\",\"x\":N,\"y\":N,\"steps\":N} (positive scrolls down), {\"action\":\"type\",\"text\":\"...\"}, \
+{\"action\":\"key\",\"keys\":\"Enter\" or \"ctrl+l\"}, {\"action\":\"wait\",\"ms\":N}, \
+{\"action\":\"done\",\"summary\":\"...\"} when the task is finished, {\"action\":\"fail\",\"reason\":\"...\"} if it cannot be done. \
+Click a text field before typing into it. Check the next screenshot to confirm each action worked.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    User,
+    Assistant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Part {
+    Text(String),
+    /// JPEG bytes.
+    Image(Vec<u8>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub role: Role,
+    pub parts: Vec<Part>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProviderError {
+    /// Timeouts, connection failures, HTTP 429 and 5xx: worth retrying.
+    #[error("model endpoint unavailable: {0}")]
+    Unavailable(String),
+    #[error("model endpoint refused the request (HTTP {0}): {1}")]
+    Rejected(u16, String),
+    /// The reply held no usable action. The text is kept so the loop can show it back to the model.
+    #[error("model reply was not a valid action: {0}")]
+    BadReply(String),
+}
+
+#[allow(async_fn_in_trait)]
+pub trait Provider {
+    async fn decide(&self, messages: &[Message]) -> Result<Action, ProviderError>;
+}
+
+#[derive(Debug, Clone)]
+pub struct OpenAiConfig {
+    /// Up to and including the version segment, e.g. `https://api.openai.com/v1` or `http://localhost:11434/v1`.
+    pub base_url: String,
+    pub model: String,
+    pub api_key: Option<String>,
+    /// Ask for the action as a tool call. Off for models without tool calling: the action then comes back as JSON text.
+    pub tool_calls: bool,
+    pub timeout: Duration,
+}
+
+pub struct OpenAiProvider {
+    cfg: OpenAiConfig,
+    http: reqwest::Client,
+}
+
+impl OpenAiProvider {
+    pub fn new(cfg: OpenAiConfig) -> Result<Self, ProviderError> {
+        let http = reqwest::Client::builder()
+            .timeout(cfg.timeout)
+            .build()
+            .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
+        Ok(Self { cfg, http })
+    }
+
+    fn request_body(&self, messages: &[Message]) -> Value {
+        let mut wire = vec![json!({"role": "system", "content": SYSTEM_PROMPT})];
+        wire.extend(messages.iter().map(wire_message));
+        let mut body = json!({"model": self.cfg.model, "messages": wire});
+        if self.cfg.tool_calls {
+            body["tools"] = json!([action_tool()]);
+            body["tool_choice"] = json!("required");
+        }
+        body
+    }
+
+    async fn post(&self, body: &Value) -> Result<Value, ProviderError> {
+        let mut req = self
+            .http
+            .post(format!(
+                "{}/chat/completions",
+                self.cfg.base_url.trim_end_matches('/')
+            ))
+            .json(body);
+        if let Some(key) = &self.cfg.api_key {
+            req = req.bearer_auth(key);
+        }
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
+        let status = resp.status();
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
+        if status.is_success() {
+            serde_json::from_str(&text)
+                .map_err(|e| ProviderError::BadReply(format!("not JSON ({e}): {text}")))
+        } else if status.as_u16() == 429 || status.is_server_error() {
+            Err(ProviderError::Unavailable(format!("HTTP {status}: {text}")))
+        } else {
+            Err(ProviderError::Rejected(status.as_u16(), text))
+        }
+    }
+}
+
+impl Provider for OpenAiProvider {
+    async fn decide(&self, messages: &[Message]) -> Result<Action, ProviderError> {
+        let body = self.request_body(messages);
+        let mut attempt = 0;
+        let reply = loop {
+            match self.post(&body).await {
+                Err(ProviderError::Unavailable(_)) if attempt < RETRIES => {
+                    attempt += 1;
+                    tokio::time::sleep(BACKOFF * attempt).await;
+                }
+                other => break other?,
+            }
+        };
+        parse_reply(&reply)
+    }
+}
+
+fn wire_message(m: &Message) -> Value {
+    match m.role {
+        Role::Assistant => {
+            let text: String = m
+                .parts
+                .iter()
+                .filter_map(|p| {
+                    if let Part::Text(t) = p {
+                        Some(t.as_str())
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            json!({"role": "assistant", "content": text})
+        }
+        Role::User => {
+            let parts: Vec<Value> = m
+                .parts
+                .iter()
+                .map(|p| match p {
+                    Part::Text(t) => json!({"type": "text", "text": t}),
+                    Part::Image(jpeg) => {
+                        let b64 = base64::engine::general_purpose::STANDARD.encode(jpeg);
+                        json!({"type": "image_url", "image_url": {"url": format!("data:image/jpeg;base64,{b64}")}})
+                    }
+                })
+                .collect();
+            json!({"role": "user", "content": parts})
+        }
+    }
+}
+
+fn action_tool() -> Value {
+    json!({"type": "function", "function": {
+        "name": "computer",
+        "description": "Perform one action on the computer.",
+        "parameters": {"type": "object", "required": ["action"], "properties": {
+            "action": {"type": "string", "enum": ["click", "drag", "scroll", "type", "key", "wait", "done", "fail"]},
+            "x": {"type": "integer"}, "y": {"type": "integer"},
+            "button": {"type": "string", "enum": ["left", "right"]}, "double": {"type": "boolean"},
+            "from_x": {"type": "integer"}, "from_y": {"type": "integer"}, "to_x": {"type": "integer"}, "to_y": {"type": "integer"},
+            "steps": {"type": "integer"}, "text": {"type": "string"}, "keys": {"type": "string"}, "ms": {"type": "integer"},
+            "summary": {"type": "string"}, "reason": {"type": "string"}
+        }}
+    }})
+}
+
+/// A tool call's arguments, or failing that a JSON object found in the reply text.
+fn parse_reply(reply: &Value) -> Result<Action, ProviderError> {
+    let message = &reply["choices"][0]["message"];
+    let raw = message["tool_calls"][0]["function"]["arguments"]
+        .as_str()
+        .or_else(|| message["content"].as_str().and_then(first_json_object))
+        .ok_or_else(|| {
+            ProviderError::BadReply(
+                message["content"]
+                    .as_str()
+                    .unwrap_or("no content or tool call")
+                    .to_owned(),
+            )
+        })?;
+    serde_json::from_str(raw).map_err(|e| ProviderError::BadReply(format!("{e}: {raw}")))
+}
+
+/// The first balanced `{...}` in `text`, ignoring braces inside strings. Models often wrap JSON in prose or code fences.
+fn first_json_object(text: &str) -> Option<&str> {
+    let start = text.find('{')?;
+    let (mut depth, mut in_str, mut escaped) = (0u32, false, false);
+    for (i, c) in text[start..].char_indices() {
+        match (in_str, c) {
+            (true, _) if escaped => escaped = false,
+            (true, '\\') => escaped = true,
+            (true, '"') => in_str = false,
+            (false, '"') => in_str = true,
+            (false, '{') => depth += 1,
+            (false, '}') => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&text[start..=start + i]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::*;
+    use crate::computer::MouseButton;
+
+    /// Serves one canned response per connection, in order, and returns the request bodies it saw.
+    async fn serve(
+        responses: Vec<(u16, String)>,
+    ) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            let mut seen = vec![];
+            for (status, body) in responses {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = vec![];
+                let mut chunk = [0u8; 4096];
+                let body_start = loop {
+                    let n = sock.read(&mut chunk).await.unwrap();
+                    buf.extend_from_slice(&chunk[..n]);
+                    if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break i + 4;
+                    }
+                };
+                let head = String::from_utf8_lossy(&buf[..body_start]).to_lowercase();
+                let len: usize = head
+                    .split("content-length: ")
+                    .nth(1)
+                    .and_then(|r| r.split("\r\n").next())
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+                while buf.len() < body_start + len {
+                    let n = sock.read(&mut chunk).await.unwrap();
+                    buf.extend_from_slice(&chunk[..n]);
+                }
+                seen.push(String::from_utf8_lossy(&buf[body_start..]).into_owned());
+                let reply = format!("HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+                sock.write_all(reply.as_bytes()).await.unwrap();
+            }
+            seen
+        });
+        (url, task)
+    }
+
+    fn provider(base_url: String, tool_calls: bool) -> OpenAiProvider {
+        OpenAiProvider::new(OpenAiConfig {
+            base_url,
+            model: "m".into(),
+            api_key: Some("k".into()),
+            tool_calls,
+            timeout: Duration::from_secs(5),
+        })
+        .unwrap()
+    }
+
+    fn user_with_image() -> Vec<Message> {
+        vec![Message {
+            role: Role::User,
+            parts: vec![Part::Text("task".into()), Part::Image(vec![1, 2, 3])],
+        }]
+    }
+
+    fn tool_reply(args: &str) -> String {
+        json!({"choices": [{"message": {"tool_calls": [{"function": {"name": "computer", "arguments": args}}]}}]}).to_string()
+    }
+
+    fn text_reply(content: &str) -> String {
+        json!({"choices": [{"message": {"content": content}}]}).to_string()
+    }
+
+    #[tokio::test]
+    async fn tool_call_reply_is_parsed_and_request_carries_image_and_tool() {
+        let (url, server) =
+            serve(vec![(200, tool_reply(r#"{"action":"click","x":5,"y":6}"#))]).await;
+        let action = provider(url, true)
+            .decide(&user_with_image())
+            .await
+            .unwrap();
+        assert_eq!(
+            action,
+            Action::Click {
+                x: 5,
+                y: 6,
+                button: MouseButton::Left,
+                double: false
+            }
+        );
+        let req: Value = serde_json::from_str(&server.await.unwrap()[0]).unwrap();
+        assert_eq!(req["tools"][0]["function"]["name"], "computer");
+        assert_eq!(req["messages"][0]["role"], "system");
+        assert_eq!(
+            req["messages"][1]["content"][1]["image_url"]["url"],
+            "data:image/jpeg;base64,AQID"
+        );
+    }
+
+    #[tokio::test]
+    async fn json_text_reply_works_without_tools_and_sends_none() {
+        let content = "Sure!\n```json\n{\"action\":\"type\",\"text\":\"a } b\"}\n```";
+        let (url, server) = serve(vec![(200, text_reply(content))]).await;
+        let action = provider(url, false)
+            .decide(&user_with_image())
+            .await
+            .unwrap();
+        assert_eq!(
+            action,
+            Action::Type {
+                text: "a } b".into()
+            }
+        );
+        let req: Value = serde_json::from_str(&server.await.unwrap()[0]).unwrap();
+        assert!(req.get("tools").is_none());
+    }
+
+    #[tokio::test]
+    async fn retries_a_server_error_then_succeeds() {
+        let ok = text_reply(r#"{"action":"done","summary":"s"}"#);
+        let (url, server) = serve(vec![(503, "busy".into()), (200, ok)]).await;
+        let action = provider(url, false)
+            .decide(&user_with_image())
+            .await
+            .unwrap();
+        assert_eq!(
+            action,
+            Action::Done {
+                summary: "s".into()
+            }
+        );
+        assert_eq!(server.await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn client_errors_are_not_retried() {
+        let (url, server) = serve(vec![(401, "bad key".into())]).await;
+        let err = provider(url, false)
+            .decide(&user_with_image())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ProviderError::Rejected(401, _)), "{err}");
+        assert_eq!(server.await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn gives_up_after_retries_and_reports_unavailable() {
+        let (url, server) = serve(vec![
+            (500, "x".into()),
+            (500, "x".into()),
+            (500, "x".into()),
+        ])
+        .await;
+        let err = provider(url, false)
+            .decide(&user_with_image())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ProviderError::Unavailable(_)), "{err}");
+        assert_eq!(server.await.unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn unusable_replies_are_bad_reply_with_the_text() {
+        for body in [
+            text_reply("I cannot do that"),
+            text_reply(r#"{"action":"teleport"}"#),
+        ] {
+            let (url, _server) = serve(vec![(200, body)]).await;
+            let err = provider(url, false)
+                .decide(&user_with_image())
+                .await
+                .unwrap_err();
+            assert!(matches!(err, ProviderError::BadReply(_)), "{err}");
+        }
+    }
+
+    #[test]
+    fn finds_the_first_balanced_object() {
+        assert_eq!(
+            first_json_object(r#"x {"a":{"b":"}"}} tail {"c":1}"#),
+            Some(r#"{"a":{"b":"}"}}"#)
+        );
+        assert_eq!(first_json_object("no braces"), None);
+        assert_eq!(first_json_object("{unclosed"), None);
+    }
+}

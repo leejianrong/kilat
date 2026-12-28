@@ -8,6 +8,8 @@ pub mod backends;
 pub mod computer;
 pub mod geometry;
 pub mod keys;
+pub mod provider;
 
 pub use action::{Action, ActionError, Step};
 pub use computer::{Computer, ComputerError, Frame, InputAction, MouseButton};
+pub use provider::{Message, OpenAiConfig, OpenAiProvider, Part, Provider, ProviderError, Role};
