@@ -3,8 +3,11 @@
 
 //! Core types for the computer-use agent. See docs/adr/0004.
 
+pub mod action;
 pub mod backends;
 pub mod computer;
 pub mod geometry;
+pub mod keys;
 
+pub use action::{Action, ActionError, Step};
 pub use computer::{Computer, ComputerError, Frame, InputAction, MouseButton};

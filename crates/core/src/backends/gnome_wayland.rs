@@ -8,7 +8,9 @@ use std::os::fd::OwnedFd;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use ashpd::desktop::remote_desktop::{DeviceType, KeyState, RemoteDesktop, SelectDevicesOptions};
+use ashpd::desktop::remote_desktop::{
+    Axis, DeviceType, KeyState, RemoteDesktop, SelectDevicesOptions,
+};
 use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType};
 use ashpd::desktop::{PersistMode, Session};
 use image::codecs::jpeg::JpegEncoder;
@@ -17,6 +19,7 @@ use pipewire as pw;
 use pw::{properties::properties, spa};
 
 use crate::computer::{Computer, ComputerError, Frame, InputAction, MouseButton};
+use crate::keys::keysym_for;
 
 const BTN_LEFT: i32 = 0x110;
 const BTN_RIGHT: i32 = 0x111;
@@ -26,6 +29,7 @@ const FRAME_WAIT: Duration = Duration::from_secs(3);
 const HOVER_STEP: Duration = Duration::from_millis(60);
 const CLICK_HOLD: Duration = Duration::from_millis(60);
 const POST_CLICK: Duration = Duration::from_millis(250);
+const DRAG_STEPS: u32 = 8;
 const KEY_GAP: Duration = Duration::from_millis(12);
 const KEYBOARD_SETTLE: Duration = Duration::from_millis(100);
 // VoidSymbol: types nothing, but absorbs the key GNOME drops first in every fresh session.
@@ -154,14 +158,21 @@ impl GnomeWayland {
         self.restore_token.as_deref()
     }
 
-    async fn key(&self, keysym: i32) -> Result<(), ComputerError> {
-        for state in [KeyState::Pressed, KeyState::Released] {
-            self.rd
-                .notify_keyboard_keysym(&self.session, keysym, state, Default::default())
-                .await
-                .map_err(|e| ComputerError::Backend(e.to_string()))?;
-            tokio::time::sleep(KEY_GAP).await;
-        }
+    async fn key_event(&self, keysym: i32, state: KeyState) -> Result<(), ComputerError> {
+        self.rd
+            .notify_keyboard_keysym(&self.session, keysym, state, Default::default())
+            .await
+            .map_err(backend_err)?;
+        tokio::time::sleep(KEY_GAP).await;
+        Ok(())
+    }
+
+    async fn button_event(&self, code: i32, state: KeyState) -> Result<(), ComputerError> {
+        self.rd
+            .notify_pointer_button(&self.session, code, state, Default::default())
+            .await
+            .map_err(backend_err)?;
+        tokio::time::sleep(CLICK_HOLD).await;
         Ok(())
     }
 
@@ -175,18 +186,34 @@ impl GnomeWayland {
                 Default::default(),
             )
             .await
-            .map_err(|e| ComputerError::Backend(e.to_string()))
+            .map_err(backend_err)
+    }
+
+    /// Approach in steps so the toolkit sees pointer enter and hover before any press.
+    async fn hover(&self, x: u32, y: u32) -> Result<(), ComputerError> {
+        for back in [24u32, 8, 0] {
+            self.move_to(x.saturating_sub(back), y).await?;
+            tokio::time::sleep(HOVER_STEP).await;
+        }
+        Ok(())
+    }
+
+    async fn warm_up_keyboard(&mut self) -> Result<(), ComputerError> {
+        if !self.keyboard_ready {
+            // GNOME 46 drops the first key event of every fresh RemoteDesktop session (seen via
+            // the portal and via Mutter's own API; Shift, Pause and F24 did not absorb it).
+            // A VoidSymbol tap takes the hit so the first real character lands.
+            self.key_event(KEYSYM_WARMUP, KeyState::Pressed).await?;
+            self.key_event(KEYSYM_WARMUP, KeyState::Released).await?;
+            tokio::time::sleep(KEYBOARD_SETTLE).await;
+            self.keyboard_ready = true;
+        }
+        Ok(())
     }
 }
 
-/// X11 keysym for a character: Latin-1 maps directly, others use the Unicode range.
-pub fn keysym_for(c: char) -> i32 {
-    match c {
-        '\n' => 0xff0d,
-        '\t' => 0xff09,
-        c if (c as u32) < 0x100 => c as i32,
-        c => (0x0100_0000 | c as u32) as i32,
-    }
+fn backend_err(e: ashpd::Error) -> ComputerError {
+    ComputerError::Backend(e.to_string())
 }
 
 impl Computer for GnomeWayland {
@@ -218,42 +245,70 @@ impl Computer for GnomeWayland {
 
     async fn perform(&mut self, action: &InputAction) -> Result<(), ComputerError> {
         match action {
-            InputAction::MoveTo { x, y } => self.move_to(*x, *y).await,
-            InputAction::Click { x, y, button } => {
-                // Approach in steps so the toolkit sees pointer enter and hover before the press.
-                for back in [24u32, 8, 0] {
-                    self.move_to(x.saturating_sub(back), *y).await?;
-                    tokio::time::sleep(HOVER_STEP).await;
-                }
+            InputAction::Click {
+                x,
+                y,
+                button,
+                count,
+            } => {
+                self.hover(*x, *y).await?;
                 let code = match button {
                     MouseButton::Left => BTN_LEFT,
                     MouseButton::Right => BTN_RIGHT,
                 };
-                for state in [KeyState::Pressed, KeyState::Released] {
-                    self.rd
-                        .notify_pointer_button(&self.session, code, state, Default::default())
-                        .await
-                        .map_err(|e| ComputerError::Backend(e.to_string()))?;
-                    tokio::time::sleep(CLICK_HOLD).await;
+                for _ in 0..*count {
+                    self.button_event(code, KeyState::Pressed).await?;
+                    self.button_event(code, KeyState::Released).await?;
                 }
                 tokio::time::sleep(POST_CLICK).await;
-                Ok(())
+            }
+            InputAction::Drag { from, to } => {
+                self.hover(from.0, from.1).await?;
+                self.button_event(BTN_LEFT, KeyState::Pressed).await?;
+                for i in 1..=DRAG_STEPS {
+                    let lerp = |a: u32, b: u32| {
+                        (i64::from(a)
+                            + (i64::from(b) - i64::from(a)) * i64::from(i) / i64::from(DRAG_STEPS))
+                            as u32
+                    };
+                    self.move_to(lerp(from.0, to.0), lerp(from.1, to.1)).await?;
+                    tokio::time::sleep(HOVER_STEP).await;
+                }
+                self.button_event(BTN_LEFT, KeyState::Released).await?;
+                tokio::time::sleep(POST_CLICK).await;
+            }
+            InputAction::Scroll { x, y, steps } => {
+                self.hover(*x, *y).await?;
+                self.rd
+                    .notify_pointer_axis_discrete(
+                        &self.session,
+                        Axis::Vertical,
+                        *steps,
+                        Default::default(),
+                    )
+                    .await
+                    .map_err(backend_err)?;
+                tokio::time::sleep(POST_CLICK).await;
             }
             InputAction::TypeText(text) => {
-                if !self.keyboard_ready {
-                    // GNOME 46 drops the first key event of every fresh RemoteDesktop session (seen via
-                    // the portal and via Mutter's own API; Shift, Pause and F24 did not absorb it).
-                    // A VoidSymbol tap takes the hit so the first real character lands.
-                    self.key(KEYSYM_WARMUP).await?;
-                    tokio::time::sleep(KEYBOARD_SETTLE).await;
-                    self.keyboard_ready = true;
-                }
+                self.warm_up_keyboard().await?;
                 for c in text.chars() {
-                    self.key(keysym_for(c)).await?;
+                    let sym = keysym_for(c);
+                    self.key_event(sym, KeyState::Pressed).await?;
+                    self.key_event(sym, KeyState::Released).await?;
                 }
-                Ok(())
+            }
+            InputAction::Keys(keys) => {
+                self.warm_up_keyboard().await?;
+                for k in keys {
+                    self.key_event(*k, KeyState::Pressed).await?;
+                }
+                for k in keys.iter().rev() {
+                    self.key_event(*k, KeyState::Released).await?;
+                }
             }
         }
+        Ok(())
     }
 }
 
@@ -429,14 +484,6 @@ fn run_pipewire(fd: OwnedFd, node_id: u32, shared: &SharedPair) -> Result<(), pw
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn keysyms() {
-        assert_eq!(keysym_for('a'), 0x61);
-        assert_eq!(keysym_for('\n'), 0xff0d);
-        assert_eq!(keysym_for('é'), 0xe9);
-        assert_eq!(keysym_for('€'), 0x0100_20ac);
-    }
 
     #[test]
     fn encodes_bgrx_to_jpeg_with_logical_size() {

@@ -90,6 +90,7 @@ async fn probe(out: PathBuf, act: Option<Vec<String>>) -> Result<(), String> {
             x: sx,
             y: sy,
             button: MouseButton::Left,
+            count: 1,
         })
         .await
         .map_err(|e| e.to_string())?;

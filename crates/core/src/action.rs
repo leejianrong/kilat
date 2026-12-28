@@ -1,0 +1,244 @@
+// Copyright 2026 Kilat contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the model may ask for, and the one place it is checked and mapped to real input (ADR-0004).
+
+use std::time::Duration;
+
+use serde::Deserialize;
+
+use crate::computer::{InputAction, MouseButton};
+use crate::geometry::Scale;
+use crate::keys::parse_combo;
+
+const MAX_TYPE_CHARS: usize = 2000;
+const MAX_WAIT_MS: u32 = 10_000;
+const MAX_SCROLL_STEPS: i32 = 30;
+
+/// An action as the model writes it. Coordinates are pixels of the frame the model saw.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum Action {
+    Click {
+        x: u32,
+        y: u32,
+        #[serde(default)]
+        button: MouseButton,
+        #[serde(default)]
+        double: bool,
+    },
+    Drag {
+        from_x: u32,
+        from_y: u32,
+        to_x: u32,
+        to_y: u32,
+    },
+    /// Positive `steps` scroll down.
+    Scroll {
+        x: u32,
+        y: u32,
+        steps: i32,
+    },
+    Type {
+        text: String,
+    },
+    /// A key or combo such as "Enter" or "ctrl+l".
+    Key {
+        keys: String,
+    },
+    Wait {
+        ms: u32,
+    },
+    Done {
+        summary: String,
+    },
+    Fail {
+        reason: String,
+    },
+}
+
+/// A checked action, ready for the loop to carry out.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    Input(InputAction),
+    Wait(Duration),
+    Done(String),
+    Fail(String),
+}
+
+/// The message goes back to the model so it can correct itself.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ActionError {
+    #[error("point ({0}, {1}) is outside the screenshot")]
+    OutOfBounds(u32, u32),
+    #[error("text must be 1 to {MAX_TYPE_CHARS} characters")]
+    BadText,
+    #[error(
+        "unknown key or combo '{0}'; use names like Enter, Tab, Escape, F5 or combos like ctrl+l"
+    )]
+    BadKeys(String),
+    #[error("scroll steps must be between -{MAX_SCROLL_STEPS} and {MAX_SCROLL_STEPS} and not 0")]
+    BadScroll,
+    #[error("wait must be at most {MAX_WAIT_MS} ms")]
+    BadWait,
+}
+
+impl Action {
+    pub fn resolve(&self, scale: &Scale) -> Result<Step, ActionError> {
+        let point = |x: u32, y: u32| scale.to_screen(x, y).ok_or(ActionError::OutOfBounds(x, y));
+        Ok(match self {
+            Action::Click {
+                x,
+                y,
+                button,
+                double,
+            } => {
+                let (x, y) = point(*x, *y)?;
+                Step::Input(InputAction::Click {
+                    x,
+                    y,
+                    button: *button,
+                    count: if *double { 2 } else { 1 },
+                })
+            }
+            Action::Drag {
+                from_x,
+                from_y,
+                to_x,
+                to_y,
+            } => Step::Input(InputAction::Drag {
+                from: point(*from_x, *from_y)?,
+                to: point(*to_x, *to_y)?,
+            }),
+            Action::Scroll { x, y, steps } => {
+                if *steps == 0 || steps.abs() > MAX_SCROLL_STEPS {
+                    return Err(ActionError::BadScroll);
+                }
+                let (x, y) = point(*x, *y)?;
+                Step::Input(InputAction::Scroll {
+                    x,
+                    y,
+                    steps: *steps,
+                })
+            }
+            Action::Type { text } => {
+                if text.is_empty() || text.chars().count() > MAX_TYPE_CHARS {
+                    return Err(ActionError::BadText);
+                }
+                Step::Input(InputAction::TypeText(text.clone()))
+            }
+            Action::Key { keys } => Step::Input(InputAction::Keys(
+                parse_combo(keys).ok_or_else(|| ActionError::BadKeys(keys.clone()))?,
+            )),
+            Action::Wait { ms } if *ms > MAX_WAIT_MS => return Err(ActionError::BadWait),
+            Action::Wait { ms } => Step::Wait(Duration::from_millis(u64::from(*ms))),
+            Action::Done { summary } => Step::Done(summary.clone()),
+            Action::Fail { reason } => Step::Fail(reason.clone()),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scale() -> Scale {
+        Scale {
+            frame_w: 1000,
+            frame_h: 500,
+            screen_w: 2000,
+            screen_h: 1000,
+        }
+    }
+
+    fn parse(json: &str) -> Action {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn click_maps_to_screen_and_defaults() {
+        let step = parse(r#"{"action":"click","x":500,"y":250}"#)
+            .resolve(&scale())
+            .unwrap();
+        assert_eq!(
+            step,
+            Step::Input(InputAction::Click {
+                x: 1000,
+                y: 500,
+                button: MouseButton::Left,
+                count: 1
+            })
+        );
+        let step = parse(r#"{"action":"click","x":0,"y":0,"button":"right","double":true}"#)
+            .resolve(&scale())
+            .unwrap();
+        assert_eq!(
+            step,
+            Step::Input(InputAction::Click {
+                x: 0,
+                y: 0,
+                button: MouseButton::Right,
+                count: 2
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_out_of_bounds_points() {
+        let err = parse(r#"{"action":"click","x":1000,"y":0}"#)
+            .resolve(&scale())
+            .unwrap_err();
+        assert_eq!(err, ActionError::OutOfBounds(1000, 0));
+        let drag = r#"{"action":"drag","from_x":0,"from_y":0,"to_x":5,"to_y":999}"#;
+        assert_eq!(
+            parse(drag).resolve(&scale()).unwrap_err(),
+            ActionError::OutOfBounds(5, 999)
+        );
+    }
+
+    #[test]
+    fn rejects_bad_text_keys_scroll_and_wait() {
+        let bad = |json: &str| parse(json).resolve(&scale()).unwrap_err();
+        assert_eq!(bad(r#"{"action":"type","text":""}"#), ActionError::BadText);
+        assert_eq!(
+            bad(r#"{"action":"key","keys":"hyper+q"}"#),
+            ActionError::BadKeys("hyper+q".into())
+        );
+        assert_eq!(
+            bad(r#"{"action":"scroll","x":1,"y":1,"steps":0}"#),
+            ActionError::BadScroll
+        );
+        assert_eq!(
+            bad(r#"{"action":"scroll","x":1,"y":1,"steps":31}"#),
+            ActionError::BadScroll
+        );
+        assert_eq!(bad(r#"{"action":"wait","ms":10001}"#), ActionError::BadWait);
+    }
+
+    #[test]
+    fn unknown_action_names_do_not_parse() {
+        assert!(serde_json::from_str::<Action>(r#"{"action":"teleport","x":1,"y":1}"#).is_err());
+    }
+
+    #[test]
+    fn done_fail_and_wait_resolve() {
+        assert_eq!(
+            parse(r#"{"action":"done","summary":"ok"}"#)
+                .resolve(&scale())
+                .unwrap(),
+            Step::Done("ok".into())
+        );
+        assert_eq!(
+            parse(r#"{"action":"fail","reason":"no"}"#)
+                .resolve(&scale())
+                .unwrap(),
+            Step::Fail("no".into())
+        );
+        assert_eq!(
+            parse(r#"{"action":"wait","ms":500}"#)
+                .resolve(&scale())
+                .unwrap(),
+            Step::Wait(Duration::from_millis(500))
+        );
+    }
+}
