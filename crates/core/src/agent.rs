@@ -46,6 +46,12 @@ impl Halt {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Event {
+    /// A screenshot was taken for this step. The bytes are not serialised; observers save them if they want them.
+    Captured {
+        step: u32,
+        #[serde(skip)]
+        jpeg: Vec<u8>,
+    },
     /// The model's action was valid and has been carried out (or, for done and fail, noted).
     Acted {
         step: u32,
@@ -111,6 +117,10 @@ pub async fn run<C: Computer, P: Provider>(
             screen_w: frame.screen_width,
             screen_h: frame.screen_height,
         };
+        observe(&Event::Captured {
+            step,
+            jpeg: frame.jpeg.clone(),
+        });
         turns.push(Turn {
             image: Some(frame.jpeg),
             text: observation_text(step, frame.width, frame.height, !turns.is_empty()),
@@ -359,6 +369,17 @@ mod tests {
             }]
         );
         assert!(matches!(events.last(), Some(Event::Halted { step: 2, .. })));
+        let frames: Vec<_> = events
+            .iter()
+            .filter_map(|e| {
+                if let Event::Captured { step, jpeg } = e {
+                    Some((*step, jpeg.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(frames, vec![(1, vec![0]), (2, vec![1])]);
     }
 
     #[tokio::test]
