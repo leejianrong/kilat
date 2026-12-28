@@ -50,7 +50,7 @@ one-time consent per login, or the Ubuntu on Xorg session via Q29, and the produ
 1. `Observation` and `Action` types and the `Perceiver` interface with the raw-screenshot implementation. (ADR-0004)
 2. OpenAI-compatible client with tool calling and JSON-in-text fallback, image input, timeouts, retries. (ADR-0005)
 3. Agent loop with step and time budgets, invalid-action re-prompt, final report on every halt.
-4. Daemon local API on a Unix socket and `kilat run` printing steps with exit codes. (ADR-0002)
+4. `kilat run` runs the loop in-process and prints steps with exit codes. The daemon and Unix socket move to V4, when the UI is the second client that needs them. (ADR-0002)
 5. JSONL session trace. (ADR-0008)
 6. `kilat eval` with a first five-task suite: type text in gedit, change a setting in GNOME Settings, create a
    folder in Files, calculate in Calculator, open a URL in Firefox.
@@ -72,7 +72,6 @@ Switch the model name in config to a local Ollama vision model and re-run the sa
 
 - Loop against a fake `Computer` and a scripted fake provider finishes, and halts correctly on step budget, time budget, repeated invalid actions and provider errors.
 - Provider adapter sends the frame as an image part and parses both tool-call and JSON-in-text replies.
-- Second `kilat run` while one is active is rejected with the active session ID.
 
 #### Unit
 
@@ -125,6 +124,7 @@ labelled like send, delete, or pay.
 
 **Build plan**
 
+0. Move the loop behind the local daemon API (`/v1`, Unix socket) with one active session; a second start is rejected with the active session ID. (ADR-0002)
 1. Tauri shell with a web UI that is a client of the daemon API.
 2. Task field, live step list, always-visible Stop, Confirm / Deny dialog, tray icon.
 3. Settings: provider, model, base URL, API key stored in the Secret Service keyring. First-run privacy warning.

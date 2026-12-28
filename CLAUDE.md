@@ -1,23 +1,22 @@
 # Kilat
 
-Open, cross-platform computer-use agent (Skydive alternative). Read `PLAN.md`, `SLICES.md`, `docs/adr/` before changing design.
-Trust the code over the docs where they differ.
+Open-source, cross-platform computer-use agent: a vision model of the user's choice drives the screen, mouse and
+keyboard. Rust workspace (`crates/core`, `crates/cli`). Design lives in `PLAN.md`, `SLICES.md`, `QUESTIONS.md` and
+`docs/adr/`; read the relevant ADR before changing a design. Where docs and code disagree, trust the code and fix the docs.
 
-## Commands
-- `make check` — fmt, clippy, tests. Run before every push (`make hooks` installs it as pre-push).
-- Linux builds need PipeWire headers. No sudo here, so they live in `~/.local/pw-dev`; the Makefile sets `PKG_CONFIG_PATH`.
-- Dev box is Ubuntu 24.04 GNOME Wayland. Real-desktop checks run through `kilat probe`.
+## Rules that matter most
+- **Never run anything that moves the pointer or types (`kilat probe --act`, the agent loop) on the user's real desktop**
+  unless they ask and are at the screen. Test in the headless GNOME container: `make testenv-typing`.
+- No `Co-Authored-By` trailer in commits and no "Generated with" line in PR text.
+- Apache-2.0 header on every source file. No GPL/AGPL dependencies (ADR-0001); `make deny` checks.
 
-## Conventions
-- Writing code: follow the `lean-code` skill. Read what exists first, write the smallest diff, delete what the change supersedes,
-  comment only a non-obvious why, and put the net line change (`+N / -M`) in the PR description.
-- Setup and gates follow the `dev-playbook` skill: `make check` locally, the same checks in CI, a test for every fix.
-- One branch per slice or card off `main`, PR-only, squash merge once `make check` is green.
-- Apache-2.0 header on every source file. No GPL/AGPL dependencies (ADR-0001).
-- Tests: fake `Computer` and fake provider for the loop; real backends are checked by `probe` and the eval suite.
-- Board: Pandan board FRF. Work cards, move them as you go.
-
-## Test environment (`testenv/`)
-- Headless GNOME session in podman, so the agent never drives the real desktop: `podman build -t kilat-testenv testenv`,
-  then run it with `target/debug/kilat` and `testenv/` mounted (see `testenv/README`). `press.py`, `click.py` and `shot.py`
-  drive and photograph the session through Mutter's own D-Bus APIs, and are used only to approve the portal dialog and to look.
+## How
+- `make check` is the gate (fmt, clippy, tests). `make hooks` installs it as the pre-push hook. CI runs the same plus `deny`.
+- Linux builds need PipeWire headers. This box has no sudo, so they sit in `~/.local/pw-dev` and the Makefile points
+  `PKG_CONFIG_PATH` and bindgen at them. Use `make`, not bare `cargo build`.
+- Write code with the `lean-code` skill (smallest diff, delete what you supersede, comment only a non-obvious why,
+  put the net `+N / -M` in the PR). Gates and tests follow `dev-playbook`: a test for every fix.
+- One branch per card off `main`, PR only, squash merge once CI is green. Work the Pandan board KIL and move cards as you go.
+- Loop tests use a fake `Computer` and a fake provider. Real backends are checked by `kilat probe` and the container suite.
+- `testenv/README` explains the container and its helper scripts (they use Mutter's own D-Bus API, only to approve the
+  portal dialog and take screenshots).

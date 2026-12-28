@@ -18,6 +18,9 @@ check: ## fast gate: fmt, clippy, tests (what pre-push and CI run)
 build: ## debug build
 	cargo build --workspace
 
+deny: ## licence and advisory check (needs cargo-deny)
+	cargo deny check licenses advisories
+
 hooks: ## install the pre-push hook
 	install -m 755 scripts/pre-push .git/hooks/pre-push
 
@@ -38,4 +41,4 @@ testenv-down: ## stop the test container
 testenv-typing: testenv-up ## V1 demo: consent, capture, click and type 5 fresh sessions in the container
 	podman exec $(TESTENV) /testenv/typing_check.sh; rc=$$?; $(MAKE) -s testenv-down; exit $$rc
 
-.PHONY: help check hooks build testenv-build testenv-up testenv-down testenv-typing
+.PHONY: help check deny hooks build testenv-build testenv-up testenv-down testenv-typing
