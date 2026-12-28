@@ -11,8 +11,10 @@ pub struct Frame {
     pub screen_height: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MouseButton {
+    #[default]
     Left,
     Right,
 }
@@ -20,9 +22,25 @@ pub enum MouseButton {
 /// Input in real screen coordinates. Frame-to-screen mapping happens before this point.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputAction {
-    MoveTo { x: u32, y: u32 },
-    Click { x: u32, y: u32, button: MouseButton },
+    Click {
+        x: u32,
+        y: u32,
+        button: MouseButton,
+        count: u8,
+    },
+    Drag {
+        from: (u32, u32),
+        to: (u32, u32),
+    },
+    /// Positive `steps` scroll down.
+    Scroll {
+        x: u32,
+        y: u32,
+        steps: i32,
+    },
     TypeText(String),
+    /// Keysyms pressed in order and released in reverse: modifiers first, the key last.
+    Keys(Vec<i32>),
 }
 
 #[derive(Debug, thiserror::Error)]
