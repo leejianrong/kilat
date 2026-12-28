@@ -114,6 +114,7 @@ fn describe(e: &Event) -> String {
                 serde_json::to_string(a).unwrap_or_default()
             ),
         },
+        Event::Captured { step, .. } => format!("{step:>2}. captured"),
         Event::Invalid { step, problem, .. } => format!("{step:>2}. invalid reply: {problem}"),
         Event::Halted { step, halt } => match halt {
             Halt::StepBudget => format!("{step:>2}. out of steps"),
@@ -132,19 +133,23 @@ async fn run_task<C: Computer>(
 ) -> Result<kilat_core::Outcome, String> {
     let cfg = args.config();
     let provider = OpenAiProvider::new(cfg.clone()).map_err(|e| e.to_string())?;
-    let dir = state_dir().join("sessions");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let started = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let path = dir.join(format!("{started}.jsonl"));
+        .map_or(0, |d| d.as_millis());
+    let dir = state_dir().join("sessions").join(started.to_string());
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("trace.jsonl");
     let mut trace = std::fs::File::create(&path).map_err(|e| e.to_string())?;
-    let header = serde_json::json!({"task": task, "model": cfg.model, "base_url": cfg.base_url, "started": started});
+    let header = serde_json::json!({"task": task, "model": cfg.model, "base_url": cfg.base_url, "started_ms": started});
     writeln!(trace, "{header}").map_err(|e| e.to_string())?;
     eprintln!("trace: {}", path.display());
 
     Ok(kilat_core::run(pc, &provider, task, args.budget(), |e| {
-        eprintln!("{}", describe(e));
+        if let Event::Captured { step, jpeg } = e {
+            let _ = std::fs::write(dir.join(format!("step-{step}.jpg")), jpeg);
+        } else {
+            eprintln!("{}", describe(e));
+        }
         if let Ok(line) = serde_json::to_string(e) {
             let _ = writeln!(trace, "{line}");
         }

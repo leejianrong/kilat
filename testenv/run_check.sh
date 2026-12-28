@@ -15,6 +15,6 @@ kilat run --base-url http://127.0.0.1:8099/v1 --model fake --no-tools --max-step
 rc=$?
 sleep 1
 got=$(tr -d '\n' < /tmp/sink.txt)
-lines=$(cat /tmp/state/kilat/sessions/*.jsonl | wc -l)
+lines=$(cat /tmp/state/kilat/sessions/*/trace.jsonl | wc -l)
 cat /tmp/err.txt
-if [[ $rc -eq 0 && "$got" == *"kilat was here"* && $lines -eq 5 ]]; then echo "run ok"; else echo "run FAIL: rc=$rc sink='$got' trace_lines=$lines"; exit 1; fi
+if [[ $rc -eq 0 && "$got" == *"kilat was here"* && $lines -eq 8 && $(ls /tmp/state/kilat/sessions/*/step-*.jpg | wc -l) -eq 3 ]]; then echo "run ok"; else echo "run FAIL: rc=$rc sink='$got' trace_lines=$lines"; exit 1; fi

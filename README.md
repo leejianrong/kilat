@@ -54,7 +54,7 @@ export KILAT_API_KEY=...                       # omit for a local model
 ./target/debug/kilat run --base-url http://localhost:11434/v1 --model qwen2.5vl --no-tools "..."
 ```
 
-It prints each step, saves a JSONL trace under `~/.local/state/kilat/sessions/`, and exits 0 when done, 1 on failure, 3
+It prints each step, saves a JSONL trace and every screenshot it saw under `~/.local/state/kilat/sessions/<id>/` (screenshots can show private content), and exits 0 when done, 1 on failure, 3
 when it runs out of steps (`--max-steps`, default 30) or time (`--max-time`, default 300 s). `--no-tools` is for models
 without tool calling. `make testenv-run` runs the same command in the container against a scripted fake model.
 
