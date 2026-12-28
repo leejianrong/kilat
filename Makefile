@@ -50,4 +50,10 @@ testenv-eval: testenv-up ## V2: `kilat eval` runs the container suite against th
 testenv-gate: testenv-up ## V3: a risky action is held until a yes; a no or no answer leaves the screen untouched
 	podman exec $(TESTENV) /testenv/gate_check.sh; rc=$$?; $(MAKE) -s testenv-down; exit $$rc
 
-.PHONY: help check deny hooks build testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate
+vm-up: ## boot the KVM desktop VM (first run downloads the image and installs the desktop, ~15 min)
+	testenv/vm.sh up
+
+vm-down: ## shut the VM down
+	testenv/vm.sh down
+
+.PHONY: help check deny hooks build testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate vm-up vm-down
