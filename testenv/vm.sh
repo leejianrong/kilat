@@ -1,6 +1,6 @@
 #!/bin/bash
 # Full Ubuntu 24.04 desktop (GNOME Wayland) in a KVM guest, for tests that need a real session, real apps, or another
-# desktop. Never touches the host desktop. Usage: vm.sh up|down|ssh [cmd...]|shot FILE.png|reset
+# desktop. Never touches the host desktop. Usage: vm.sh up|down|ssh [cmd...]|shot FILE.png|click X Y|reset
 # State lives in $KILAT_VM_DIR (default ~/.local/share/kilat-vm); the guest listens on 127.0.0.1:2222 only.
 set -euo pipefail
 D=${KILAT_VM_DIR:-$HOME/.local/share/kilat-vm}
@@ -30,7 +30,10 @@ write_files:
       AutomaticLoginEnable=true
       AutomaticLogin=kilat
       WaylandEnable=true
-runcmd: [systemctl set-default graphical.target, touch /var/lib/kilat-provisioned]
+runcmd:
+  - systemctl set-default graphical.target
+  - [sudo, -u, kilat, sh, -c, 'mkdir -p ~/.config && echo yes > ~/.config/gnome-initial-setup-done']  # no Welcome dialog
+  - touch /var/lib/kilat-provisioned
 power_state: {mode: reboot, condition: true}
 EOT
   printf 'instance-id: kilat-vm-1\nlocal-hostname: kilat-vm\n' >"$D/seed/meta-data"
@@ -58,7 +61,7 @@ up)
   rm -f "$D/qmp.sock"
   qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m 6G \
     -drive file="$D/disk.qcow2",if=virtio -drive file="$D/seed.iso",if=virtio,format=raw,readonly=on \
-    -nic user,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-vga -display none \
+    -nic user,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-vga -device qemu-xhci -device usb-tablet -device usb-kbd -display none \
     -qmp unix:"$D/qmp.sock",server,nowait -pidfile "$D/qemu.pid" -daemonize
   for _ in $(seq 1 120); do # the first boot installs the desktop and reboots: allow ~20 min
     "${SSH[@]}" 'test -f /var/lib/kilat-provisioned && systemctl is-active -q gdm && loginctl list-sessions --no-legend | grep -q seat0' 2>/dev/null && { echo "vm ready: $0 ssh | $0 shot FILE"; exit 0; }
@@ -73,6 +76,12 @@ down)
 ssh) shift; exec "${SSH[@]}" "$@" ;;
 shot) # QMP screendump; the host never sees the guest through its own display
   qmp screendump "{\"filename\":\"$(realpath -m "${2:?usage: vm.sh shot FILE.png}")\",\"format\":\"png\"}" >/dev/null ;;
+click) # left click at guest pixel X Y, sent as hardware input from outside the guest (works before any portal consent)
+  qmp input-send-event "{\"events\":[{\"type\":\"abs\",\"data\":{\"axis\":\"x\",\"value\":$((${2:?X} * 32767 / 1279))}},{\"type\":\"abs\",\"data\":{\"axis\":\"y\",\"value\":$((${3:?Y} * 32767 / 799))}}]}" >/dev/null
+  sleep 0.3
+  for down in true false; do
+    qmp input-send-event "{\"events\":[{\"type\":\"btn\",\"data\":{\"button\":\"left\",\"down\":$down}}]}" >/dev/null; sleep 0.15
+  done ;;
 reset) running && { echo "run 'down' first" >&2; exit 1; }; rm -rf "$D/disk.qcow2" "$D/seed.iso" "$D/seed" ;;
-*) echo "usage: $0 up|down|ssh [cmd...]|shot FILE.png|reset" >&2; exit 2 ;;
+*) echo "usage: $0 up|down|ssh [cmd...]|shot FILE.png|click X Y|reset" >&2; exit 2 ;;
 esac

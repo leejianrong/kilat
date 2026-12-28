@@ -1,0 +1,30 @@
+[
+  {
+    "id": "calculator",
+    "task": "Use the Calculator to work out 17 times 23.",
+    "setup": "/tmp/vm_setup.sh calc",
+    "check": "/tmp/atspi.py gnome-calculator | grep -qx 391",
+    "solve": "/tmp/press.py 0x31 0x37 0x2a 0x32 0x33 0xff0d; sleep 1"
+  },
+  {
+    "id": "files",
+    "task": "In the Files app, create a new folder named reports inside the Documents folder.",
+    "setup": "/tmp/vm_setup.sh files",
+    "check": "test -d ~/Documents/reports",
+    "solve": "mkdir ~/Documents/reports"
+  },
+  {
+    "id": "settings",
+    "task": "In Settings, switch the appearance to the dark style.",
+    "setup": "/tmp/vm_setup.sh settings",
+    "check": "test \"$(gsettings get org.gnome.desktop.interface color-scheme)\" = \"'prefer-dark'\"",
+    "solve": "gsettings set org.gnome.desktop.interface color-scheme prefer-dark"
+  },
+  {
+    "id": "firefox",
+    "task": "In Firefox, open the address http://localhost:8123/kilat-ok",
+    "setup": "/tmp/vm_setup.sh firefox 10",
+    "check": "grep -q 'GET /kilat-ok' /tmp/http.log",
+    "solve": "curl -s -o /dev/null http://127.0.0.1:8123/kilat-ok; sleep 1"
+  }
+]

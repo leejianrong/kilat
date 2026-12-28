@@ -53,7 +53,10 @@ testenv-gate: testenv-up ## V3: a risky action is held until a yes; a no or no a
 vm-up: ## boot the KVM desktop VM (first run downloads the image and installs the desktop, ~15 min)
 	testenv/vm.sh up
 
+vm-eval: build ## V2: app eval suite on the VM (Calculator, Files, Settings, Firefox): fake-model baseline 0/4, oracle 4/4
+	testenv/vm_eval_check.sh
+
 vm-down: ## shut the VM down
 	testenv/vm.sh down
 
-.PHONY: help check deny hooks build testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate vm-up vm-down
+.PHONY: help check deny hooks build testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate vm-up vm-eval vm-down
