@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fast gate, mirrors the cheap CI jobs. Skip a scoped exception with: git push --no-verify
+exec make check

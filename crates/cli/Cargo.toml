@@ -1,0 +1,13 @@
+[package]
+name = "freefall"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Freefall command line"
+
+[dependencies]
+freefall-core = { path = "../core" }
+clap = { version = "4", features = ["derive"] }
+
+[lints]
+workspace = true

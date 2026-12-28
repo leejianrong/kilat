@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skydive and an open version</title>
+<meta name="claude:search" content="Explainer page about OpenAI's ChatGPT Skydive, a real-time computer-control mode, with diagrams of how it works, a source-conflict matrix, and a decision brief for building an open-source, cross-platform, any-vision-model alternative. Also known as a computer-use agent plan or desktop agent design brief.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: single reading column, figure-first sections; one diagram kit (nodes, lanes, matrix, split) shared by every figure. */
+:root{
+  --bg:#f4f6f7; --surface:#ffffff; --ink:#14201f; --muted:#56666a; --line:#d5dddf;
+  --accent:#0a7f78; --accent-soft:#d9f0ee;
+  --warn:#b45f06; --warn-soft:#fbeedd;
+  --good:#2f7d32; --bad:#b3261e;
+  --display:"Sora",system-ui,sans-serif; --body:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0e1516; --surface:#151f20; --ink:#e4eeed; --muted:#93a5a8; --line:#2a3a3c;
+  --accent:#4fd1c5; --accent-soft:#12302e; --warn:#f0a35a; --warn-soft:#33240f; --good:#7ccf80; --bad:#f2877f; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#0e1516; --surface:#151f20; --ink:#e4eeed; --muted:#93a5a8; --line:#2a3a3c;
+  --accent:#4fd1c5; --accent-soft:#12302e; --warn:#f0a35a; --warn-soft:#33240f; --good:#7ccf80; --bad:#f2877f; color-scheme:dark;}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--body)}
+main{max-width:920px;margin:0 auto;padding:32px 16px 80px;display:flex;flex-direction:column;gap:40px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;line-height:1.2;margin:0}
+h1{font-size:clamp(1.8rem,5vw,2.6rem)}
+h2{font-size:1.4rem}
+h3{font-size:1.05rem}
+p{margin:0;max-width:65ch}
+.lede{color:var(--muted);font-size:1.1rem;margin-top:10px}
+.cap{color:var(--muted);font-size:.95rem;margin-top:10px}
+section{display:flex;flex-direction:column;gap:14px}
+.fig{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto}
+.fig-title{font:500 .72rem var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:12px}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:.85rem;color:var(--muted);padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.sw{width:26px;height:14px;border-radius:4px;border:2px solid var(--line);background:var(--surface)}
+.sw.acc{border-color:var(--accent);background:var(--accent-soft)}
+.sw.wrn{border:2px dashed var(--warn);background:var(--warn-soft)}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block;background:var(--good)}
+.dot.no{background:var(--bad)} .dot.mid{background:var(--warn)} .dot.unk{background:var(--line)}
+
+/* diagram kit */
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px}
+.node{border:2px solid var(--line);border-radius:8px;padding:8px 12px;font-size:.88rem;background:var(--surface);min-width:96px;display:flex;flex-direction:column;justify-content:center}
+.node small{display:block;color:var(--muted);font-size:.74rem;margin-top:2px}
+.node.acc{border-color:var(--accent);background:var(--accent-soft)}
+.node.wrn{border:2px dashed var(--warn);background:var(--warn-soft)}
+.arr{align-self:center;color:var(--muted);font:500 1rem var(--mono)}
+.lanes{display:grid;grid-template-columns:84px repeat(6,minmax(70px,1fr));gap:6px;min-width:620px;align-items:stretch}
+.lane{font:500 .75rem var(--mono);color:var(--muted);align-self:center}
+.cell{border:2px solid var(--line);border-radius:6px;padding:5px 7px;font-size:.78rem;background:var(--surface);min-height:36px;display:flex;align-items:center}
+.cell.acc{border-color:var(--accent);background:var(--accent-soft)}
+.cell.wrn{border:2px dashed var(--warn);background:var(--warn-soft)}
+.cell.empty{border-color:transparent;background:transparent}
+.span2{grid-column:span 2}.span3{grid-column:span 3}.span4{grid-column:span 4}.span6{grid-column:span 6}
+.sep{grid-column:1/-1;height:1px;background:var(--line);margin:6px 0}
+
+.split{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:640px){.split{grid-template-columns:1fr}}
+.opt{border:2px solid var(--line);border-radius:8px;padding:10px 12px;font-size:.9rem;display:flex;flex-direction:column;gap:6px}
+.opt.rec{border-color:var(--accent);background:var(--accent-soft)}
+.opt.cost{border:2px dashed var(--warn);background:var(--warn-soft)}
+.opt b{font-family:var(--display);font-size:.9rem}
+.tag{font:500 .68rem var(--mono);text-transform:uppercase;letter-spacing:.05em}
+.opt.rec .tag{color:var(--accent)} .opt.cost .tag{color:var(--warn)}
+.opt ul{margin:0;padding-left:18px;color:var(--muted)}
+
+/* matrix */
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:.88rem}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font:500 .72rem var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+td.c{text-align:center}
+.pill{display:inline-block;font:500 .72rem var(--mono);padding:2px 8px;border-radius:99px;border:1.5px solid var(--line)}
+.pill.hi{border-color:var(--bad);color:var(--bad)} .pill.md{border-color:var(--warn);color:var(--warn)}
+
+/* stat strip */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--surface)}
+.stat b{font:700 1.6rem var(--display);color:var(--accent);display:block;font-variant-numeric:tabular-nums}
+.stat span{font-size:.8rem;color:var(--muted)}
+
+/* decision cards */
+.toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.btn{font:500 .85rem var(--body);padding:7px 12px;border-radius:8px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+.btn[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.prog{font:500 .85rem var(--mono);color:var(--muted)}
+.fork{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.fork.done{opacity:.72}
+.fork-h{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
+.fork-h h3{flex:1 1 280px}
+.rev{display:inline-flex;gap:6px;align-items:center;font-size:.85rem;color:var(--muted);cursor:pointer}
+.rev input{width:18px;height:18px;accent-color:var(--accent)}
+.why{font-size:.9rem;color:var(--muted)}
+.why b{color:var(--ink)}
+.hidden{display:none}
+footer{font-size:.85rem;color:var(--muted)}
+footer a{color:var(--accent)}
+@media (prefers-reduced-motion:no-preference){.fork{transition:opacity .2s}}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>ChatGPT Skydive, and an open version</h1>
+  <p class="lede">Skydive turns a live video feed of your screen and your voice into clicks and keystrokes. An open, cross-platform copy can match the behaviour but not the architecture, and seven choices decide how close it gets.</p>
+</header>
+
+<div class="legend" role="note" aria-label="Legend">
+  <span><i class="sw acc"></i> Accent: the recommended path, or the part that matters</span>
+  <span><i class="sw wrn"></i> Dashed: a cost, a risk, or what cannot be copied</span>
+  <span><i class="dot"></i> yes <i class="dot mid"></i> partial <i class="dot no"></i> no <i class="dot unk"></i> not stated</span>
+</div>
+
+<section>
+  <h2>What Skydive is</h2>
+  <div class="stats">
+    <div class="stat"><b>14 Dec 2026</b><span>launch, in the ChatGPT desktop app</span></div>
+    <div class="stat"><b>&gt;10×</b><span>faster than screenshot-loop computer use (OpenAI's own test)</span></div>
+    <div class="stat"><b>2 vs 11 min</b><span>per OSWorld 2.1 task, "similar" accuracy, no % published</span></div>
+    <div class="stat"><b>50 cr/min</b><span>at Default speed, billed per second, listening included</span></div>
+  </div>
+  <p class="cap">It is probably the product of the Frontier Interfaces team around Ari Weinstein, whose Sky Mac app OpenAI bought in Oct 2025. That link comes from headlines, not from a page I could read.</p>
+</section>
+
+<section>
+  <h2>Why it is faster</h2>
+  <div class="fig">
+    <div class="fig-title">Swimlane: one task, old loop vs Skydive (time flows right)</div>
+    <div class="lanes">
+      <div class="lane" style="grid-column:1/-1;color:var(--warn)">Screenshot loop (old computer use)</div>
+      <div class="lane">You</div>
+      <div class="cell span2">speak full request</div><div class="cell empty span4"></div>
+      <div class="lane">Model</div>
+      <div class="cell empty span2"></div><div class="cell wrn">look</div><div class="cell wrn">think</div><div class="cell wrn">look</div><div class="cell wrn">think</div>
+      <div class="lane">Cursor</div>
+      <div class="cell empty"></div><div class="cell empty span2"></div><div class="cell">click</div><div class="cell empty"></div><div class="cell">type</div>
+      <div class="sep"></div>
+      <div class="lane" style="grid-column:1/-1;color:var(--accent)">Skydive (streaming)</div>
+      <div class="lane">You</div>
+      <div class="cell acc span3">speaking…</div><div class="cell empty span3"></div>
+      <div class="lane">Screen</div>
+      <div class="cell acc span6">continuous video feed to the model</div>
+      <div class="lane">Model</div>
+      <div class="cell acc span6">reads audio tokens and video together, starts step 1 mid-sentence</div>
+      <div class="lane">Cursor</div>
+      <div class="cell empty span2"></div><div class="cell acc">click</div><div class="cell acc">type</div><div class="cell acc">click</div><div class="cell acc">type</div>
+    </div>
+    <p class="cap">The old loop waits for each screenshot and each reply. Skydive overlaps listening, seeing and acting, and sees the result of a click while it is still happening.</p>
+  </div>
+</section>
+
+<section>
+  <h2>What it can do, and how it is held back</h2>
+  <div class="fig">
+    <div class="fig-title">Pipeline: one action from intent to screen</div>
+    <div class="flow">
+      <div class="node">Voice or typing<small>Ctrl+Space, Cmd+D to switch</small></div><span class="arr">→</span>
+      <div class="node acc">Model<small>audio + video in, actions out</small></div><span class="arr">→</span>
+      <div class="node wrn">Real-time safety check<small>can block before it happens</small></div><span class="arr">→</span>
+      <div class="node wrn">Pause for review<small>sends, permanent deletes</small></div><span class="arr">→</span>
+      <div class="node">Own cursor<small>click, type, navigate, annotate</small></div>
+    </div>
+    <p class="cap">You stay in charge: move the mouse to take over, press Escape twice within one second, or hit the on-screen stop. It pauses at 50% of a 5-hour or weekly allowance. Replies are text and overlays, because it cannot speak back yet.</p>
+  </div>
+  <div class="fig">
+    <div class="fig-title">What the Mac permissions imply about perception and action</div>
+    <div class="flow">
+      <div class="node acc">Screen Recording<small>pixels in</small></div>
+      <div class="node acc">Accessibility<small>synthetic click and type out</small></div>
+      <div class="node wrn">No accessibility-tree or DOM access mentioned<small>appears to be pixels in, input out</small></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>What is known, and what is not</h2>
+  <div class="fig">
+    <div class="fig-title">Matrix: claim × source</div>
+    <table>
+      <thead><tr><th>Claim</th><th>OpenAI</th><th>Help page</th><th>Zapier</th><th>NeuralTrust</th></tr></thead>
+      <tbody>
+        <tr><td>Available on Windows</td><td class="c"><i class="dot"></i> 18 Dec update</td><td class="c"><i class="dot"></i> has setup steps</td><td class="c"><i class="dot no"></i> Mac only</td><td class="c"><i class="dot no"></i> "soon"</td></tr>
+        <tr><td>Plus plan can use it</td><td class="c"><i class="dot unk"></i></td><td class="c"><i class="dot mid"></i> free trial to 2 Jan</td><td class="c"><i class="dot unk"></i></td><td class="c"><i class="dot no"></i> not included</td></tr>
+        <tr><td>Video and audio never retained</td><td class="c"><i class="dot mid"></i> except flagged cases</td><td class="c"><i class="dot"></i> no exception stated</td><td class="c"><i class="dot mid"></i> except flagged</td><td class="c"><i class="dot mid"></i> except flagged</td></tr>
+        <tr><td>Runs on GPT-6.1 Terra</td><td class="c"><i class="dot unk"></i> not stated</td><td class="c"><i class="dot unk"></i></td><td class="c"><i class="dot unk"></i></td><td class="c"><i class="dot"></i> cites system card</td></tr>
+        <tr><td>Stack or architecture details</td><td class="c"><i class="dot no"></i> "rebuilt the software"</td><td class="c"><i class="dot no"></i></td><td class="c"><i class="dot no"></i></td><td class="c"><i class="dot no"></i></td></tr>
+      </tbody>
+    </table>
+    <p class="cap">OpenAI's 18 Dec update is the newest source, so I trust it on Windows. Nobody publishes a stack, so everything about internals beyond the permissions above is inference. The aiwiki page failed to load and is not counted.</p>
+  </div>
+</section>
+
+<section>
+  <h2>The open version: what carries over and what does not</h2>
+  <div class="fig">
+    <div class="fig-title">Pipeline: the open design, with the uncopyable part marked</div>
+    <div class="flow">
+      <div class="node">Hotkey + speech-to-text<small>VAD, whisper.cpp</small></div><span class="arr">→</span>
+      <div class="node wrn">Screenshots at 1–2 fps<small>no native video or audio-token model</small></div><span class="arr">→</span>
+      <div class="node acc">Any OpenAI-compatible vision model<small>tool calls out</small></div><span class="arr">→</span>
+      <div class="node acc">Executor with guardrails<small>confirm sends and deletes</small></div><span class="arr">→</span>
+      <div class="node">Per-OS input layer<small>Win, macOS, X11, Wayland</small></div>
+    </div>
+    <p class="cap">Arbitrary vision models cannot take an audio and video stream. The open version will be slower than Skydive and its click accuracy will depend heavily on the model. That is the honest ceiling, and the forks below set how much of it we claw back.</p>
+  </div>
+</section>
+
+<section>
+  <h2>Seven decisions</h2>
+  <p>Each choice is tied to the goal: a local-first desktop agent that works on any OS with any vision model. Mark each reviewed as you go, or say "your call" to accept the recommendations.</p>
+  <div class="toolbar">
+    <button class="btn" id="filter-hi" aria-pressed="false" type="button">Show high stakes only</button>
+    <span class="prog" id="prog" aria-live="polite">0 of 7 reviewed</span>
+  </div>
+
+  <article class="fork" data-stakes="high" id="f1">
+    <div class="fork-h"><h3>F1. Which platforms come first?</h3><span class="pill hi">high stakes</span></div>
+    <div class="split">
+      <div class="opt rec"><span class="tag">Recommended</span><b>Win, macOS, Linux X11 first</b><ul><li>All have mature capture and input APIs</li><li>Wayland becomes its own later slice</li></ul></div>
+      <div class="opt cost"><span class="tag">Cost</span><b>All four including Wayland now</b><ul><li>Wayland has no free synthetic input: libei, uinput or portal consent</li><li>Likely a research spike before any demo</li></ul></div>
+    </div>
+    <p class="why"><b>Goal link:</b> "any OS" is the pitch, but a Wayland spike up front delays every other proof. It also sets the capture and input library choice.</p>
+    <label class="rev"><input type="checkbox" data-f="f1"> Reviewed</label>
+  </article>
+
+  <article class="fork" data-stakes="high" id="f2">
+    <div class="fork-h"><h3>F2. How do we make any model click accurately?</h3><span class="pill hi">high stakes</span></div>
+    <div class="split">
+      <div class="opt rec"><span class="tag">Recommended</span><b>Pixel coordinates, optional marks mode</b><ul><li>Numbered boxes from the accessibility tree help weak models</li><li>Marks mode is opt-in</li></ul></div>
+      <div class="opt cost"><span class="tag">Cost</span><b>Marks only</b><ul><li>UIA, AX and AT-SPI triple the platform work</li><li>Fails on games, canvases and remote desktops</li></ul></div>
+    </div>
+    <p class="why"><b>Goal link:</b> decides whether "any vision model" is a promise or a best effort.</p>
+    <label class="rev"><input type="checkbox" data-f="f2"> Reviewed</label>
+  </article>
+
+  <article class="fork" data-stakes="med" id="f3">
+    <div class="fork-h"><h3>F3. Is voice in the first milestone?</h3><span class="pill md">medium</span></div>
+    <div class="split">
+      <div class="opt rec"><span class="tag">Recommended</span><b>Typing first, push-to-talk in slice 2</b><ul><li>Local whisper.cpp keeps it offline</li><li>Command bar UI</li></ul></div>
+      <div class="opt cost"><span class="tag">Cost</span><b>Voice-first from day one</b><ul><li>Streaming turn-taking is hard to get right</li><li>Not needed to prove the control loop</li></ul></div>
+    </div>
+    <p class="why"><b>Goal link:</b> the loop is the product; voice is a front door that can be added without redesign.</p>
+    <label class="rev"><input type="checkbox" data-f="f3"> Reviewed</label>
+  </article>
+
+  <article class="fork" data-stakes="high" id="f4">
+    <div class="fork-h"><h3>F4. Shell and stack?</h3><span class="pill hi">high stakes</span></div>
+    <div class="split">
+      <div class="opt rec"><span class="tag">Recommended</span><b>Tauri, Rust core, thin web UI</b><ul><li>Small binary, one codebase for all OSes</li><li>Rust owns capture, input, overlay</li></ul></div>
+      <div class="opt cost"><span class="tag">Alternative</span><b>Python prototype or Electron</b><ul><li>Python: fastest start, weaker packaging and overlay</li><li>Electron: heavy runtime</li></ul></div>
+    </div>
+    <p class="why"><b>Goal link:</b> a stack no one wants to install defeats a cross-platform tool. It also fixes the language of every slice.</p>
+    <label class="rev"><input type="checkbox" data-f="f4"> Reviewed</label>
+  </article>
+
+  <article class="fork" data-stakes="med" id="f5">
+    <div class="fork-h"><h3>F5. Build new, or fork an existing project?</h3><span class="pill md">medium</span></div>
+    <div class="split">
+      <div class="opt rec"><span class="tag">Recommended</span><b>Thin new core, borrow patterns</b><ul><li>UI-TARS Desktop, Open Interpreter, Agent S, Anthropic's computer-use demo</li><li>Survey them first (named from memory, not searched today)</li></ul></div>
+      <div class="opt cost"><span class="tag">Cost</span><b>Fork one outright</b><ul><li>Inherits their model assumptions and licence</li><li>Harder to make model-agnostic</li></ul></div>
+    </div>
+    <p class="why"><b>Goal link:</b> a survey is cheap and may change F1, F2 and F4.</p>
+    <label class="rev"><input type="checkbox" data-f="f5"> Reviewed</label>
+  </article>
+
+  <article class="fork" data-stakes="med" id="f6">
+    <div class="fork-h"><h3>F6. How strict are the safety guardrails?</h3><span class="pill md">medium</span></div>
+    <div class="split">
+      <div class="opt rec"><span class="tag">Recommended</span><b>Executor-enforced, Skydive-style</b><ul><li>On-screen indicator, mouse or Esc-Esc takes back control</li><li>Confirm before send or delete, per-app allowlist</li></ul></div>
+      <div class="opt cost"><span class="tag">Cost</span><b>Ask the model to be careful</b><ul><li>Any prompt injection on a web page can bypass it</li></ul></div>
+    </div>
+    <p class="why"><b>Goal link:</b> an agent that controls the whole desktop with arbitrary models needs limits that do not depend on the model.</p>
+    <label class="rev"><input type="checkbox" data-f="f6"> Reviewed</label>
+  </article>
+
+  <article class="fork" data-stakes="med" id="f7">
+    <div class="fork-h"><h3>F7. Who is the first user?</h3><span class="pill md">medium</span></div>
+    <div class="split">
+      <div class="opt rec"><span class="tag">Recommended</span><b>Developers and power users, local only</b><ul><li>Own API keys or Ollama, no telemetry</li><li>No screen data stored by default</li></ul></div>
+      <div class="opt cost"><span class="tag">Cost</span><b>Mainstream users with a hosted option</b><ul><li>Needs accounts, billing and a privacy posture</li></ul></div>
+    </div>
+    <p class="why"><b>Goal link:</b> keeps scope to what an open-source project can maintain. Licence assumed Apache-2.0 or MIT.</p>
+    <label class="rev"><input type="checkbox" data-f="f7"> Reviewed</label>
+  </article>
+</section>
+
+<footer>
+  Sources:
+  <a href="https://openai.com/index/meet-skydive/">OpenAI announcement</a>,
+  <a href="https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows">OpenAI help page</a>,
+  <a href="https://neuraltrust.ai/blog/chatgpt-skydive">NeuralTrust</a>,
+  <a href="https://zapier.com/blog/openai-skydive/">Zapier</a>,
+  <a href="https://techcrunch.com/2025/10/23/openai-buys-sky-an-ai-interface-for-mac/">TechCrunch</a>,
+  <a href="https://cryptobriefing.com/openai-skydive-ari-weinstein-computer-interface/">Crypto Briefing</a>.
+</footer>
+</main>
+
+<script>
+(function(){
+  var KEY='skydive-reviewed', state={};
+  try{state=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
+  var h=window.claude&&window.claude.hot;
+  if(h&&h.snapshot)h.snapshot(function(){return state});
+  if(h&&h.data&&h.data.f1!==undefined)state=Object.assign({},h.data,state);
+  var boxes=[].slice.call(document.querySelectorAll('.rev input'));
+  var prog=document.getElementById('prog');
+  function render(){
+    var n=0;
+    boxes.forEach(function(b){
+      var on=!!state[b.dataset.f]; b.checked=on; if(on)n++;
+      b.closest('.fork').classList.toggle('done',on);
+    });
+    prog.textContent=n+' of '+boxes.length+' reviewed';
+  }
+  boxes.forEach(function(b){
+    b.addEventListener('change',function(){
+      state[b.dataset.f]=b.checked;
+      try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}
+      render();
+    });
+  });
+  var btn=document.getElementById('filter-hi');
+  btn.addEventListener('click',function(){
+    var on=btn.getAttribute('aria-pressed')!=='true';
+    btn.setAttribute('aria-pressed',on);
+    btn.textContent=on?'Show all decisions':'Show high stakes only';
+    document.querySelectorAll('.fork').forEach(function(f){
+      f.classList.toggle('hidden',on&&f.dataset.stakes!=='high');
+    });
+  });
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+// Copyright 2026 Freefall contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Core types for the computer-use agent. See docs/adr/0004.
+
+pub mod computer;
+pub mod geometry;
+
+pub use computer::{Computer, ComputerError, Frame, InputAction, MouseButton};
