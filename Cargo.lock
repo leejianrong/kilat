@@ -843,6 +843,7 @@ version = "0.0.1"
 dependencies = [
  "clap",
  "kilat-core",
+ "serde_json",
  "tokio",
 ]
 
