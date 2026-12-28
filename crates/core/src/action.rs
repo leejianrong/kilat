@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::computer::{InputAction, MouseButton};
 use crate::geometry::Scale;
@@ -16,7 +16,7 @@ const MAX_WAIT_MS: u32 = 10_000;
 const MAX_SCROLL_STEPS: i32 = 30;
 
 /// An action as the model writes it. Coordinates are pixels of the frame the model saw.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
     Click {
