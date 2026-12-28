@@ -18,3 +18,12 @@ KVM desktop VM (`vm.sh`, `make vm-up` / `make vm-down`)
   guest screen, `vm.sh reset` deletes the disk to re-provision. State is in ~/.local/share/kilat-vm (a 580 MB base
   image plus a 30 GB sparse overlay). Needs /dev/kvm access (group `kvm`) and qemu-system-x86, xorriso, python3.
   The guest has no portal approval helper yet: the container scripts are the way to drive the ScreenCast dialog.
+
+App eval suite on the VM (`make vm-eval`, `suite-apps.json`)
+  Four tasks (Calculator 17x23, Files new folder, Settings dark style, Firefox opens a local URL). Each has a
+  `setup` (closes the apps, resets state, opens the target; `vm_setup.sh`), a `check` over real state (Calculator via
+  AT-SPI `atspi.py`, Files and Firefox via the filesystem and a local HTTP log, Settings via gsettings) and a
+  `solve` used only by `vm_eval_check.sh`. That script copies the host's kilat binary into the guest, then runs the
+  suite with a fake model that cannot do the tasks (must score 0/4) and applies each `solve` (checks must pass).
+  So it proves the checks can go red and green, not that any model can do the tasks. Score a model for real with
+  `vm.sh ssh '. /tmp/env.sh; /tmp/kilat eval /tmp/suite-apps.json --base-url ... --model ...'`.
