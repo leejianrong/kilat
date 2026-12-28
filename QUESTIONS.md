@@ -40,7 +40,7 @@ None. Round 1 closed on 2026-12-27.
 | Q27 | Hosted architecture | DEFERRED | Cloud desktop or relay to a user machine, accounts, billing. Needs its own plan | ADR-0008 |
 | Q28 | Telemetry | ASSUMED | None | ADR-0008 |
 | Q29 | X11 support | ASSUMED | Small backend after the loop works, also the fallback if Wayland consent fails | SLICES V5 |
-| Q31 | Build our own Linux/Windows/macOS backends, or depend on or contribute to `cua-driver` (MIT, Rust)? | DECIDED | Finish V1 on our own backend, then evaluate cua-driver (card KIL-10) before starting the Windows and macOS slices (V6, V7) | QUESTIONS §Survey |
+| Q31 | Build our own Linux/Windows/macOS backends, or depend on or contribute to `cua-driver` (MIT, Rust)? | DECIDED, evaluation done | Finish V1 on our own backend (done), then evaluate cua-driver (KIL-10, done). Recommendation awaiting the user: own Linux backend, and a one-day `cua-driver` adapter spike before V6 and V7. See QUESTIONS §Cua Driver evaluation | QUESTIONS §Survey |
 | Q30 | Name | ASSUMED | `kilat` (Malay for lightning), renamed from the earlier working title | PLAN |
 
 ## Coverage
@@ -82,3 +82,38 @@ SPDX tags unless stated; nothing here was run.
 - Its licence (MIT) is compatible with Apache-2.0 (ADR-0001), so depending on or borrowing its crates is allowed.
 - Open decision: Q31. Kilat's differentiators remain the model-agnostic loop, the safety gate, the vision layer for
   text-only models and the hosted path, not the OS backends.
+
+### Cua Driver evaluation (KIL-10, 2026-12-28)
+
+Method: read the repo (shallow clone of trycua/cua, `libs/cua-driver`) and its docs. **Not built or run**, so claims about
+behaviour are from its documentation and code layout, not from trying it.
+
+**Findings**
+- Large and fast-moving: a 14-crate Rust workspace of about 478,000 lines at version 0.87.0, MIT. Backends for macOS,
+  Windows, Linux X11 (including real Xorg paths), KDE/KWin, wlroots/sway, niri, Hyprland and GNOME/Mutter.
+- Its CI accepts a full test matrix on headless GNOME 46 and KDE 6.6, the same style of environment as our `testenv/`.
+  Real-login GNOME runs are not yet accepted by their own notes.
+- Linux Wayland input goes through the RemoteDesktop portal and libei, like ours. On GNOME it adds a small Shell
+  extension (installed per user, needs a re-login to load) for window geometry, window activation, keyboard layout state,
+  capture and an agent cursor. It also reads AT-SPI for element positions.
+- It is meant to be used from outside: an MCP server (`cua-driver mcp`), a CLI, and Python, TypeScript and Swift SDKs.
+  Tools are coarse (`apps`, `computer`, `browser`), so a thin adapter is plausible.
+- Perception is an opt-in separate-process extension (`cua-perception`, ONNX) kept apart from the MIT driver for
+  licensing, because its OmniParser detector is **AGPL-3.0-only**. Their notes warn that hosting it as a service can
+  trigger the AGPL network-use clause. This confirms ADR-0001's rule and matters for the hosted option.
+
+**Recommendation (needs your agreement before any plan change)**
+1. Do not link its crates into Kilat. The size and release pace make that a heavy, brittle dependency.
+2. Keep our own small Linux backend for the MVP and for the headless test environment. It already works, and the
+   loop, safety gate, any-model support and vision layer are Kilat's own value.
+3. Make Windows and macOS (V6, V7) start with a one-day spike on a `CuaDriver` adapter behind our `Computer` trait that
+   talks to `cua-driver mcp` over stdio (a process boundary keeps MIT and Apache-2.0 cleanly separate). If the adapter
+   gives acceptable latency and install friction, V6 and V7 become adapter slices instead of native ports.
+4. Do not adopt the OmniParser detector. For the vision layer use permissively licensed models only, and copy their
+   pattern of an optional, separately installed perception worker.
+5. Revisit the GNOME Shell helper idea for overlays and per-app rules (Q24, Q26) only after the adapter spike, since
+   they already solved it.
+
+**Risks of the adapter route:** a fourth-party release cadence (0.87 and rising), a contract we do not control, an
+extra install step on GNOME, and screenshots passing through another process. **Open:** none of this is tested; the
+spike in step 3 is what tests it.
