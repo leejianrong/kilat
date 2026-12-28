@@ -1,0 +1,14 @@
+[
+  {
+    "id": "type-text",
+    "task": "Click the text box in the window and type \"kilat eval\".",
+    "setup": "touch /tmp/sink.reset; sleep 1",
+    "check": "grep -q 'kilat eval' /tmp/sink.txt"
+  },
+  {
+    "id": "two-lines",
+    "task": "Click the text box in the window, type \"alpha\", press Enter, then type \"beta\".",
+    "setup": "touch /tmp/sink.reset; sleep 1",
+    "check": "tr '\\n' '|' < /tmp/sink.txt | grep -q 'alpha|beta'"
+  }
+]

@@ -44,4 +44,7 @@ testenv-typing: testenv-up ## V1 demo: consent, capture, click and type 5 fresh 
 testenv-run: testenv-up ## V2 demo: `kilat run` with a scripted fake model drives the real backend
 	podman exec $(TESTENV) /testenv/run_check.sh; rc=$$?; $(MAKE) -s testenv-down; exit $$rc
 
-.PHONY: help check deny hooks build testenv-build testenv-up testenv-down testenv-typing testenv-run
+testenv-eval: testenv-up ## V2: `kilat eval` runs the container suite against the scripted fake model
+	podman exec $(TESTENV) /testenv/eval_check.sh; rc=$$?; $(MAKE) -s testenv-down; exit $$rc
+
+.PHONY: help check deny hooks build testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval

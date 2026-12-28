@@ -1,0 +1,123 @@
+// Copyright 2026 Kilat contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Suite file, shell checks and the result table for `kilat eval`.
+
+use std::fmt::Write;
+use std::path::Path;
+use std::process::Command;
+
+use kilat_core::Halt;
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+pub struct Task {
+    pub id: String,
+    pub task: String,
+    /// Shell command run before the task, to put the desktop in a known state.
+    pub setup: Option<String>,
+    /// Shell command run after the task; exit 0 means the task was achieved.
+    pub check: String,
+}
+
+pub struct Result {
+    pub id: String,
+    pub passed: bool,
+    pub halt: Halt,
+    pub steps: u32,
+}
+
+pub fn load(path: &Path) -> std::result::Result<Vec<Task>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let tasks: Vec<Task> =
+        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    if tasks.is_empty() {
+        return Err(format!("{} has no tasks", path.display()));
+    }
+    Ok(tasks)
+}
+
+/// Runs a shell command and reports whether it exited 0.
+pub fn shell(cmd: &str) -> std::result::Result<bool, String> {
+    Command::new("sh")
+        .args(["-c", cmd])
+        .status()
+        .map(|s| s.success())
+        .map_err(|e| format!("could not run `{cmd}`: {e}"))
+}
+
+pub fn pass_rate(results: &[Result]) -> f64 {
+    let passed = results.iter().filter(|r| r.passed).count();
+    passed as f64 / results.len().max(1) as f64
+}
+
+pub fn table(model: &str, results: &[Result]) -> String {
+    let mut out = format!("model: {model}\n");
+    for r in results {
+        let halt = match &r.halt {
+            Halt::Done(_) => "done",
+            Halt::Failed(_) => "failed",
+            Halt::StepBudget => "out of steps",
+            Halt::TimeBudget => "out of time",
+        };
+        let mark = if r.passed { "PASS" } else { "FAIL" };
+        let _ = writeln!(out, "{mark}  {:<24} {halt}, {} steps", r.id, r.steps);
+    }
+    let passed = results.iter().filter(|r| r.passed).count();
+    let _ = writeln!(
+        out,
+        "passed {passed}/{} ({:.0}%)",
+        results.len(),
+        pass_rate(results) * 100.0
+    );
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(id: &str, passed: bool, halt: Halt) -> Result {
+        Result {
+            id: id.into(),
+            passed,
+            halt,
+            steps: 4,
+        }
+    }
+
+    #[test]
+    fn table_and_rate() {
+        let rs = [
+            r("a", true, Halt::Done("x".into())),
+            r("b", false, Halt::StepBudget),
+        ];
+        assert_eq!(pass_rate(&rs), 0.5);
+        let t = table("m", &rs);
+        assert!(t.contains("PASS  a") && t.contains("FAIL  b") && t.contains("out of steps"));
+        assert!(t.ends_with("passed 1/2 (50%)\n"), "{t}");
+    }
+
+    #[test]
+    fn suite_parses_and_rejects_bad_files() {
+        let dir = std::env::temp_dir().join(format!("kilat-eval-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = dir.join("good.json");
+        std::fs::write(&good, r#"[{"id":"t","task":"do","check":"true"}]"#).unwrap();
+        assert_eq!(load(&good).unwrap()[0].id, "t");
+        let empty = dir.join("empty.json");
+        std::fs::write(&empty, "[]").unwrap();
+        assert!(load(&empty).is_err());
+        let bad = dir.join("bad.json");
+        std::fs::write(&bad, r#"[{"id":"t"}]"#).unwrap();
+        assert!(load(&bad).is_err());
+        assert!(load(&dir.join("missing.json")).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn shell_reports_exit_status() {
+        assert_eq!(shell("true"), Ok(true));
+        assert_eq!(shell("exit 3"), Ok(false));
+    }
+}
