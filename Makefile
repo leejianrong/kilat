@@ -47,4 +47,7 @@ testenv-run: testenv-up ## V2 demo: `kilat run` with a scripted fake model drive
 testenv-eval: testenv-up ## V2: `kilat eval` runs the container suite against the scripted fake model
 	podman exec $(TESTENV) /testenv/eval_check.sh; rc=$$?; $(MAKE) -s testenv-down; exit $$rc
 
-.PHONY: help check deny hooks build testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval
+testenv-gate: testenv-up ## V3: a risky action is held until a yes; a no or no answer leaves the screen untouched
+	podman exec $(TESTENV) /testenv/gate_check.sh; rc=$$?; $(MAKE) -s testenv-down; exit $$rc
+
+.PHONY: help check deny hooks build testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate

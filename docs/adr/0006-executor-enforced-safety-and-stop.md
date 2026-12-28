@@ -23,6 +23,14 @@ Safety lives in the executor, outside the model's control:
 5. Stop is a daemon command, `kilat stop`. The installer binds it to a GNOME custom shortcut with `gsettings`. The UI
    also has an always-visible Stop button. Stop is never routed through the model.
 
+## Refinement (V3 build)
+
+Risk has five levels: none, low (easy to undo, such as typing), destructive, sending, spending. Destructive, sending and
+spending go straight to a person. Low goes to the verifier, which can only escalate to a person. None runs freely
+except Enter presses and text containing a newline, which also go to the verifier because they submit things. A
+verifier that errors or gives an unclear answer counts as "confirm". A click the model calls risk none is never
+checked, which is the main hole: the caps and the stop command bound the damage from it.
+
 ## Alternatives considered
 
 | Option | Why not |

@@ -9,9 +9,12 @@ pub mod backends;
 pub mod computer;
 pub mod geometry;
 pub mod keys;
+pub mod policy;
 pub mod provider;
 
-pub use action::{Action, ActionError, Step};
-pub use agent::{run, Budget, Event, Halt, Outcome};
+pub use action::{Action, ActionError, Proposal, Risk, Step};
+pub use agent::{run, Budget, Confirmer, Event, Halt, Outcome};
 pub use computer::{Computer, ComputerError, Frame, InputAction, MouseButton};
-pub use provider::{Message, OpenAiConfig, OpenAiProvider, Part, Provider, ProviderError, Role};
+pub use provider::{
+    Message, OpenAiConfig, OpenAiProvider, Part, Provider, ProviderError, Role, Verdict,
+};
