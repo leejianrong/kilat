@@ -7,6 +7,8 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
+
+mod eval;
 use kilat_core::{
     Action, Budget, Computer, Event, Halt, InputAction, MouseButton, OpenAiConfig, OpenAiProvider,
 };
@@ -36,24 +38,62 @@ enum Command {
     Run {
         /// What to do, in plain words.
         task: String,
-        /// OpenAI-compatible endpoint up to the version segment (Ollama: http://localhost:11434/v1).
-        #[arg(
-            long,
-            env = "KILAT_BASE_URL",
-            default_value = "https://api.openai.com/v1"
-        )]
-        base_url: String,
-        #[arg(long, env = "KILAT_MODEL")]
-        model: String,
-        /// The model has no tool calling: ask for the action as JSON text instead.
-        #[arg(long)]
-        no_tools: bool,
-        #[arg(long, default_value_t = 30)]
-        max_steps: u32,
-        /// Seconds for the whole run.
-        #[arg(long, default_value_t = 300)]
-        max_time: u64,
+        #[command(flatten)]
+        model: ModelArgs,
     },
+    /// Run every task in a suite file and print a pass/fail table. Moves the real pointer and types.
+    ///
+    /// The suite is a JSON array of {"id", "task", "setup" (optional shell command), "check" (shell command,
+    /// exit 0 means pass)}. Exits 0 if the pass rate reaches --target, else 1.
+    Eval {
+        suite: PathBuf,
+        /// Pass rate needed for exit 0.
+        #[arg(long, default_value_t = 0.7)]
+        target: f64,
+        #[command(flatten)]
+        model: ModelArgs,
+    },
+}
+
+#[derive(clap::Args)]
+struct ModelArgs {
+    /// OpenAI-compatible endpoint up to the version segment (Ollama: http://localhost:11434/v1).
+    #[arg(
+        long,
+        env = "KILAT_BASE_URL",
+        default_value = "https://api.openai.com/v1"
+    )]
+    base_url: String,
+    #[arg(long, env = "KILAT_MODEL")]
+    model: String,
+    /// The model has no tool calling: ask for the action as JSON text instead.
+    #[arg(long)]
+    no_tools: bool,
+    /// Steps allowed per task.
+    #[arg(long, default_value_t = 30)]
+    max_steps: u32,
+    /// Seconds allowed per task.
+    #[arg(long, default_value_t = 300)]
+    max_time: u64,
+}
+
+impl ModelArgs {
+    fn config(&self) -> OpenAiConfig {
+        OpenAiConfig {
+            base_url: self.base_url.clone(),
+            model: self.model.clone(),
+            api_key: std::env::var("KILAT_API_KEY").ok(),
+            tool_calls: !self.no_tools,
+            timeout: Duration::from_secs(60),
+        }
+    }
+
+    fn budget(&self) -> Budget {
+        Budget {
+            max_steps: self.max_steps,
+            max_time: Duration::from_secs(self.max_time),
+        }
+    }
 }
 
 fn state_dir() -> PathBuf {
@@ -84,10 +124,14 @@ fn describe(e: &Event) -> String {
     }
 }
 
-#[cfg(target_os = "linux")]
-async fn run(task: String, cfg: OpenAiConfig, budget: Budget) -> Result<i32, String> {
+/// Runs one task and writes its trace. Returns the outcome; the trace path goes to stderr.
+async fn run_task<C: Computer>(
+    pc: &mut C,
+    args: &ModelArgs,
+    task: &str,
+) -> Result<kilat_core::Outcome, String> {
+    let cfg = args.config();
     let provider = OpenAiProvider::new(cfg.clone()).map_err(|e| e.to_string())?;
-    let mut pc = open_computer().await?;
     let dir = state_dir().join("sessions");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let started = std::time::SystemTime::now()
@@ -99,21 +143,54 @@ async fn run(task: String, cfg: OpenAiConfig, budget: Budget) -> Result<i32, Str
     writeln!(trace, "{header}").map_err(|e| e.to_string())?;
     eprintln!("trace: {}", path.display());
 
-    let outcome = kilat_core::run(&mut pc, &provider, &task, budget, |e| {
+    Ok(kilat_core::run(pc, &provider, task, args.budget(), |e| {
         eprintln!("{}", describe(e));
         if let Ok(line) = serde_json::to_string(e) {
             let _ = writeln!(trace, "{line}");
         }
     })
-    .await;
+    .await)
+}
+
+#[cfg(target_os = "linux")]
+async fn run(task: String, args: ModelArgs) -> Result<i32, String> {
+    let mut pc = open_computer().await?;
+    let outcome = run_task(&mut pc, &args, &task).await?;
     if let Halt::Done(summary) = &outcome.halt {
         println!("{summary}");
     }
     Ok(outcome.halt.exit_code())
 }
 
+#[cfg(target_os = "linux")]
+async fn eval(suite: PathBuf, target: f64, args: ModelArgs) -> Result<i32, String> {
+    let tasks = eval::load(&suite)?;
+    let mut pc = open_computer().await?;
+    let mut results = Vec::new();
+    for t in &tasks {
+        eprintln!("== {}", t.id);
+        eval::shell(t.setup.as_deref().unwrap_or("true"))?;
+        let outcome = run_task(&mut pc, &args, &t.task).await?;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let passed = eval::shell(&t.check)?;
+        results.push(eval::Result {
+            id: t.id.clone(),
+            passed,
+            halt: outcome.halt,
+            steps: outcome.steps,
+        });
+    }
+    print!("{}", eval::table(&args.model, &results));
+    Ok(i32::from(eval::pass_rate(&results) < target))
+}
+
 #[cfg(not(target_os = "linux"))]
-async fn run(_: String, _: OpenAiConfig, _: Budget) -> Result<i32, String> {
+async fn run(_: String, _: ModelArgs) -> Result<i32, String> {
+    Err("no backend for this OS yet".into())
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn eval(_: PathBuf, _: f64, _: ModelArgs) -> Result<i32, String> {
     Err("no backend for this OS yet".into())
 }
 
@@ -216,32 +293,21 @@ async fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
-        Command::Run {
-            task,
-            base_url,
+        Command::Run { task, model } => finish("run", run(task, model).await),
+        Command::Eval {
+            suite,
+            target,
             model,
-            no_tools,
-            max_steps,
-            max_time,
-        } => {
-            let cfg = OpenAiConfig {
-                base_url,
-                model,
-                api_key: std::env::var("KILAT_API_KEY").ok(),
-                tool_calls: !no_tools,
-                timeout: Duration::from_secs(60),
-            };
-            let budget = Budget {
-                max_steps,
-                max_time: Duration::from_secs(max_time),
-            };
-            match run(task, cfg, budget).await {
-                Ok(code) => ExitCode::from(code as u8),
-                Err(e) => {
-                    eprintln!("run failed: {e}");
-                    ExitCode::from(1)
-                }
-            }
+        } => finish("eval", eval(suite, target, model).await),
+    }
+}
+
+fn finish(what: &str, result: Result<i32, String>) -> ExitCode {
+    match result {
+        Ok(code) => ExitCode::from(code as u8),
+        Err(e) => {
+            eprintln!("{what} failed: {e}");
+            ExitCode::from(1)
         }
     }
 }

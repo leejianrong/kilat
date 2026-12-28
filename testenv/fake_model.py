@@ -2,17 +2,25 @@
 # Copyright 2026 Kilat contributors
 # SPDX-License-Identifier: Apache-2.0
 """Stand-in for a vision model: an OpenAI-style endpoint that replies with a fixed script of actions.
-Checks that every request carries a screenshot, so the run proves the frames really reach the model."""
+Checks that every request carries a screenshot, so the run proves the frames really reach the model.
+The task text is the first user message."""
 import json
+import re
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-SCRIPT = [
-    {"action": "click", "x": 640, "y": 400},
-    {"action": "type", "text": "kilat was here"},
-    {"action": "done", "summary": "typed the text"},
-]
-state = {"n": 0}
+states = {}
+
+
+def script_for(task):
+    """Click the text box, then type each quoted string in the task, pressing Enter between them."""
+    quoted = re.findall(r'"([^"]*)"', task)
+    steps = [{"action": "click", "x": 640, "y": 400}]
+    for i, text in enumerate(quoted):
+        if i:
+            steps.append({"action": "key", "keys": "Enter"})
+        steps.append({"action": "type", "text": text})
+    return steps + [{"action": "done", "summary": "typed the text"}]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -20,8 +28,9 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         last_user = [m for m in body["messages"] if m["role"] == "user"][-1]
         has_image = any(p["type"] == "image_url" for p in last_user["content"])
-        action = SCRIPT[min(state["n"], len(SCRIPT) - 1)] if has_image else {"action": "fail", "reason": "no screenshot sent"}
-        state["n"] += 1
+        task = body["messages"][1]["content"][0]["text"]
+        script = states.setdefault(task, script_for(task))
+        action = script.pop(0) if has_image and script else {"action": "fail", "reason": "no screenshot or script"}
         reply = json.dumps({"choices": [{"message": {"content": json.dumps(action)}}]}).encode()
         self.send_response(200)
         self.send_header("content-type", "application/json")

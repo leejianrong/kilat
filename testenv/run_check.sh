@@ -11,7 +11,7 @@ sleep 4
 /testenv/approve.sh 12
 sleep 4
 touch /tmp/sink.txt
-kilat run --base-url http://127.0.0.1:8099/v1 --model fake --no-tools --max-steps 6 "type kilat was here" >/tmp/out.txt 2>/tmp/err.txt
+kilat run --base-url http://127.0.0.1:8099/v1 --model fake --no-tools --max-steps 6 'type "kilat was here"' >/tmp/out.txt 2>/tmp/err.txt
 rc=$?
 sleep 1
 got=$(tr -d '\n' < /tmp/sink.txt)

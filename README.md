@@ -58,6 +58,9 @@ It prints each step, saves a JSONL trace under `~/.local/state/kilat/sessions/`,
 when it runs out of steps (`--max-steps`, default 30) or time (`--max-time`, default 300 s). `--no-tools` is for models
 without tool calling. `make testenv-run` runs the same command in the container against a scripted fake model.
 
+`kilat eval suite.json` runs a list of tasks, each with a shell check, and prints a pass/fail table; `make testenv-eval` runs the
+container suite in `testenv/suite.json`.
+
 For `probe`, coordinates are in pixels of the captured frame. Anything that lets a model drive your input should be tried in the
 container or a VM first.
 

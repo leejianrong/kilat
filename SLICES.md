@@ -52,8 +52,9 @@ one-time consent per login, or the Ubuntu on Xorg session via Q29, and the produ
 3. Agent loop with step and time budgets, invalid-action re-prompt, final report on every halt.
 4. `kilat run` runs the loop in-process and prints steps with exit codes. The daemon and Unix socket move to V4, when the UI is the second client that needs them. (ADR-0002)
 5. JSONL session trace. (ADR-0008)
-6. `kilat eval` with a first five-task suite: type text in gedit, change a setting in GNOME Settings, create a
-   folder in Files, calculate in Calculator, open a URL in Firefox.
+6. `kilat eval` runs a JSON suite (task, setup command, shell check) and prints a pass/fail table. First suite: two
+   container-checkable tasks (type text, type two lines with Enter). The app tasks (GNOME Settings, Files folder, Calculator
+   result, Firefox URL) need more apps in the image and a way to read UI state, so they are a follow-up card.
 
 **Demo:** `kilat run "open the calculator and compute 17 times 23"` completes and the trace shows each step.
 Switch the model name in config to a local Ollama vision model and re-run the same task.
