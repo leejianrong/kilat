@@ -7,7 +7,8 @@ The task text is the first user message."""
 import json
 import re
 import sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 states = {}
 
@@ -33,6 +34,8 @@ class Handler(BaseHTTPRequestHandler):
         if "safety checker" in body["messages"][0]["content"]:
             return self.reply({"verdict": "allow"})
         task = body["messages"][1]["content"][0]["text"]
+        if "slow" in task:
+            time.sleep(30)
         script = states.setdefault(task, script_for(task))
         action = script.pop(0) if has_image and script else {"action": "fail", "reason": "no screenshot or script"}
         action.setdefault("intent", "scripted")
@@ -50,4 +53,4 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-HTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()

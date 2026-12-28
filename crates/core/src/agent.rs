@@ -3,9 +3,12 @@
 
 //! The observe, decide, act loop (ADR-0004). It ends in exactly one [`Halt`] and reports every step to an observer.
 
+use std::collections::VecDeque;
+use std::future::Future;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use tokio::sync::Notify;
 
 use crate::action::{Proposal, Risk, Step};
 use crate::computer::Computer;
@@ -24,6 +27,8 @@ pub struct Budget {
     pub max_time: Duration,
     /// How long a person has to answer a confirmation. No answer counts as denial.
     pub confirm_timeout: Duration,
+    /// At most this many actions in any one second; 0 means no limit.
+    pub max_actions_per_sec: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -33,14 +38,17 @@ pub enum Halt {
     Failed(String),
     StepBudget,
     TimeBudget,
+    /// The user ran `kilat stop`.
+    Stopped,
 }
 
 impl Halt {
-    /// Process exit code: 0 done, 1 failed, 3 out of budget (2 is reserved for a user stop).
+    /// Process exit code: 0 done, 1 failed, 2 stopped by the user, 3 out of budget.
     pub fn exit_code(&self) -> i32 {
         match self {
             Halt::Done(_) => 0,
             Halt::Failed(_) => 1,
+            Halt::Stopped => 2,
             Halt::StepBudget | Halt::TimeBudget => 3,
         }
     }
@@ -102,10 +110,56 @@ pub trait Confirmer {
     async fn confirm(&self, proposal: &Proposal, reason: &str) -> bool;
 }
 
+/// Runs `fut` unless `stop` fires first. Stop is never routed through the model.
+async fn or_stop<T>(stop: &Notify, fut: impl Future<Output = T>) -> Option<T> {
+    tokio::select! {
+        r = fut => Some(r),
+        () = stop.notified() => None,
+    }
+}
+
+/// Delays actions so no more than `max` start in any one second.
+struct Limiter {
+    max: usize,
+    starts: VecDeque<Instant>,
+}
+
+impl Limiter {
+    fn new(max: u32) -> Self {
+        Self {
+            max: max as usize,
+            starts: VecDeque::new(),
+        }
+    }
+
+    /// How long to wait before an action may start at `now`; records the start as if it began after that wait.
+    fn reserve(&mut self, now: Instant) -> Duration {
+        if self.max == 0 {
+            return Duration::ZERO;
+        }
+        while self
+            .starts
+            .front()
+            .is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(1))
+        {
+            self.starts.pop_front();
+        }
+        let wait = if self.starts.len() >= self.max {
+            Duration::from_secs(1)
+                .saturating_sub(now.duration_since(self.starts[self.starts.len() - self.max]))
+        } else {
+            Duration::ZERO
+        };
+        self.starts.push_back(now + wait);
+        wait
+    }
+}
+
 pub async fn run<C: Computer, P: Provider, F: Confirmer>(
     computer: &mut C,
     provider: &P,
     confirmer: &F,
+    stop: &Notify,
     task: &str,
     budget: Budget,
     mut observe: impl FnMut(&Event),
@@ -114,6 +168,7 @@ pub async fn run<C: Computer, P: Provider, F: Confirmer>(
     let mut turns: Vec<Turn> = Vec::new();
     let mut invalid = 0;
     let mut step = 0;
+    let mut limiter = Limiter::new(budget.max_actions_per_sec);
     loop {
         if step >= budget.max_steps {
             return finish(step, Halt::StepBudget, &mut observe);
@@ -122,7 +177,11 @@ pub async fn run<C: Computer, P: Provider, F: Confirmer>(
             return finish(step, Halt::TimeBudget, &mut observe);
         }
         step += 1;
-        let frame = match computer.capture().await {
+        let captured = match or_stop(stop, computer.capture()).await {
+            Some(r) => r,
+            None => return finish(step, Halt::Stopped, &mut observe),
+        };
+        let frame = match captured {
             Ok(f) => f,
             Err(e) => {
                 return finish(
@@ -149,11 +208,13 @@ pub async fn run<C: Computer, P: Provider, F: Confirmer>(
         });
 
         let remaining = budget.max_time.saturating_sub(start.elapsed());
-        let decided =
-            match tokio::time::timeout(remaining, provider.decide(&messages(task, &turns))).await {
-                Ok(r) => r,
-                Err(_) => return finish(step, Halt::TimeBudget, &mut observe),
-            };
+        let history = messages(task, &turns);
+        let thinking = tokio::time::timeout(remaining, provider.decide(&history));
+        let decided = match or_stop(stop, thinking).await {
+            None => return finish(step, Halt::Stopped, &mut observe),
+            Some(Err(_)) => return finish(step, Halt::TimeBudget, &mut observe),
+            Some(Ok(r)) => r,
+        };
         let (proposal, reply) = match decided {
             Ok(a) => {
                 let text = serde_json::to_string(&a).unwrap_or_default();
@@ -214,7 +275,10 @@ pub async fn run<C: Computer, P: Provider, F: Confirmer>(
                     }
                     Gate::Verify => {
                         let ask = verifier_messages(task, &turns, &proposal);
-                        match provider.verify(&ask).await {
+                        let Some(verdict) = or_stop(stop, provider.verify(&ask)).await else {
+                            return finish(step, Halt::Stopped, &mut observe);
+                        };
+                        match verdict {
                             Ok(Verdict::Allow) => None,
                             Ok(Verdict::Confirm(why)) => {
                                 Some(format!("the safety check says: {why}"))
@@ -232,9 +296,12 @@ pub async fn run<C: Computer, P: Provider, F: Confirmer>(
                         reason: reason.clone(),
                     });
                     let asked = confirmer.confirm(&proposal, &reason);
-                    let allowed = tokio::time::timeout(budget.confirm_timeout, asked)
-                        .await
-                        .unwrap_or(false);
+                    let Some(answer) =
+                        or_stop(stop, tokio::time::timeout(budget.confirm_timeout, asked)).await
+                    else {
+                        return finish(step, Halt::Stopped, &mut observe);
+                    };
+                    let allowed = answer.unwrap_or(false);
                     observe(&Event::Answered { step, allowed });
                     if !allowed {
                         retry_turn(
@@ -250,8 +317,16 @@ pub async fn run<C: Computer, P: Provider, F: Confirmer>(
                 match resolved {
                     Step::Done(summary) => return finish(step, Halt::Done(summary), &mut observe),
                     Step::Fail(reason) => return finish(step, Halt::Failed(reason), &mut observe),
-                    Step::Wait(d) => tokio::time::sleep(d).await,
+                    Step::Wait(d) => {
+                        if or_stop(stop, tokio::time::sleep(d)).await.is_none() {
+                            return finish(step, Halt::Stopped, &mut observe);
+                        }
+                    }
                     Step::Input(input) => {
+                        let pause = limiter.reserve(Instant::now());
+                        if or_stop(stop, tokio::time::sleep(pause)).await.is_none() {
+                            return finish(step, Halt::Stopped, &mut observe);
+                        }
                         if let Err(e) = computer.perform(&input).await {
                             return finish(
                                 step,
@@ -467,6 +542,7 @@ mod tests {
             max_steps: 10,
             max_time: Duration::from_secs(5),
             confirm_timeout: Duration::from_millis(100),
+            max_actions_per_sec: 0,
         }
     }
 
@@ -475,12 +551,31 @@ mod tests {
         who: &Person,
         budget: Budget,
     ) -> (Outcome, FakeComputer, Vec<Event>) {
+        go_stopping(provider, who, budget, None).await
+    }
+
+    /// Fires the stop signal after `stop_after`, as `kilat stop` would.
+    async fn go_stopping(
+        provider: &Scripted,
+        who: &Person,
+        budget: Budget,
+        stop_after: Option<Duration>,
+    ) -> (Outcome, FakeComputer, Vec<Event>) {
         let mut computer = FakeComputer { performed: vec![] };
         let mut events = vec![];
-        let out = run(&mut computer, provider, who, "do it", budget, |e| {
-            events.push(e.clone())
-        })
-        .await;
+        let stop = Notify::new();
+        let fire = async {
+            if let Some(d) = stop_after {
+                tokio::time::sleep(d).await;
+                stop.notify_one();
+            }
+        };
+        let (out, ()) = tokio::join!(
+            run(&mut computer, provider, who, &stop, "do it", budget, |e| {
+                events.push(e.clone())
+            }),
+            fire
+        );
         (out, computer, events)
     }
 
@@ -770,5 +865,74 @@ mod tests {
         let (out, _, _) = go_with(&p, &who, budget()).await;
         assert_eq!(out.halt, Halt::Done("ok".into()));
         assert!(who.asked.borrow().is_empty());
+    }
+
+    #[tokio::test]
+    async fn stop_ends_a_run_while_the_model_is_thinking_in_well_under_a_second() {
+        let mut p = Scripted::new(vec![Ok(done())]);
+        p.delay = Duration::from_secs(30);
+        let started = Instant::now();
+        let (out, computer, _) =
+            go_stopping(&p, &person(true), budget(), Some(Duration::from_millis(50))).await;
+        assert_eq!((out.halt.clone(), out.halt.exit_code()), (Halt::Stopped, 2));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(computer.performed.is_empty());
+    }
+
+    #[tokio::test]
+    async fn stop_overrides_a_pending_confirmation() {
+        let p = Scripted::new(vec![Ok(delete_click())]);
+        let waiting = Person {
+            allow: true,
+            delay: Duration::from_secs(30),
+            asked: RefCell::default(),
+        };
+        let b = Budget {
+            confirm_timeout: Duration::from_secs(60),
+            ..budget()
+        };
+        let (out, computer, _) =
+            go_stopping(&p, &waiting, b, Some(Duration::from_millis(50))).await;
+        assert_eq!(out.halt, Halt::Stopped);
+        assert!(computer.performed.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_rate_cap_spaces_actions() {
+        let p = Scripted::new(vec![
+            Ok(click(1, 1)),
+            Ok(click(2, 2)),
+            Ok(click(3, 3)),
+            Ok(done()),
+        ]);
+        let b = Budget {
+            max_actions_per_sec: 2,
+            ..budget()
+        };
+        let started = Instant::now();
+        let (_, computer, _) = go_with(&p, &person(true), b).await;
+        assert_eq!(computer.performed.len(), 3);
+        assert!(
+            started.elapsed() >= Duration::from_millis(990),
+            "third action must wait for the window"
+        );
+    }
+
+    #[test]
+    fn limiter_blocks_the_n_plus_first_action_in_a_second() {
+        let t0 = Instant::now();
+        let mut l = Limiter::new(2);
+        assert_eq!(l.reserve(t0), Duration::ZERO);
+        assert_eq!(l.reserve(t0 + Duration::from_millis(100)), Duration::ZERO);
+        assert_eq!(
+            l.reserve(t0 + Duration::from_millis(200)),
+            Duration::from_millis(800)
+        );
+        // The delayed action starts at t0+1s; the next one must wait for the one before it to age out.
+        assert_eq!(
+            l.reserve(t0 + Duration::from_millis(1100)),
+            Duration::from_millis(0)
+        );
+        assert_eq!(Limiter::new(0).reserve(t0), Duration::ZERO);
     }
 }

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 
+mod control;
 mod eval;
 use kilat_core::{
     Action, Budget, Computer, Confirmer, Event, Halt, InputAction, MouseButton, OpenAiConfig,
@@ -41,6 +42,13 @@ enum Command {
         task: String,
         #[command(flatten)]
         model: ModelArgs,
+    },
+    /// End the active `kilat run` (it exits with code 2). Never goes through the model.
+    Stop,
+    /// Bind a GNOME keyboard shortcut to `kilat stop`. This changes your desktop settings.
+    InstallShortcut {
+        #[arg(long, default_value = "<Ctrl><Alt>k")]
+        binding: String,
     },
     /// Run every task in a suite file and print a pass/fail table. Moves the real pointer and types.
     ///
@@ -79,6 +87,9 @@ struct ModelArgs {
     /// Seconds to wait for a yes before an action is treated as denied.
     #[arg(long, default_value_t = 60)]
     confirm_timeout: u64,
+    /// Most actions started in any one second (0 for no limit).
+    #[arg(long, default_value_t = 2)]
+    max_actions_per_sec: u32,
 }
 
 impl ModelArgs {
@@ -97,11 +108,12 @@ impl ModelArgs {
             max_steps: self.max_steps,
             max_time: Duration::from_secs(self.max_time),
             confirm_timeout: Duration::from_secs(self.confirm_timeout),
+            max_actions_per_sec: self.max_actions_per_sec,
         }
     }
 }
 
-fn state_dir() -> PathBuf {
+pub(crate) fn state_dir() -> PathBuf {
     std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
@@ -127,6 +139,7 @@ fn describe(e: &Event) -> String {
         Event::Captured { step, .. } => format!("{step:>2}. captured"),
         Event::Invalid { step, problem, .. } => format!("{step:>2}. invalid reply: {problem}"),
         Event::Halted { step, halt } => match halt {
+            Halt::Stopped => format!("{step:>2}. stopped"),
             Halt::StepBudget => format!("{step:>2}. out of steps"),
             Halt::TimeBudget => format!("{step:>2}. out of time"),
             Halt::Failed(why) => format!("{step:>2}. failed: {why}"),
@@ -158,6 +171,7 @@ impl Confirmer for Terminal {
 async fn run_task<C: Computer>(
     pc: &mut C,
     args: &ModelArgs,
+    stop: &tokio::sync::Notify,
     task: &str,
 ) -> Result<kilat_core::Outcome, String> {
     let cfg = args.config();
@@ -174,7 +188,7 @@ async fn run_task<C: Computer>(
     eprintln!("trace: {}", path.display());
 
     Ok(
-        kilat_core::run(pc, &provider, &Terminal, task, args.budget(), |e| {
+        kilat_core::run(pc, &provider, &Terminal, stop, task, args.budget(), |e| {
             if let Event::Captured { step, jpeg } = e {
                 let _ = std::fs::write(dir.join(format!("step-{step}.jpg")), jpeg);
             } else {
@@ -190,8 +204,10 @@ async fn run_task<C: Computer>(
 
 #[cfg(target_os = "linux")]
 async fn run(task: String, args: ModelArgs) -> Result<i32, String> {
+    let _lock = control::Lock::acquire()?;
+    let stop = control::stop_signal()?;
     let mut pc = open_computer().await?;
-    let outcome = run_task(&mut pc, &args, &task).await?;
+    let outcome = run_task(&mut pc, &args, &stop, &task).await?;
     if let Halt::Done(summary) = &outcome.halt {
         println!("{summary}");
     }
@@ -201,12 +217,18 @@ async fn run(task: String, args: ModelArgs) -> Result<i32, String> {
 #[cfg(target_os = "linux")]
 async fn eval(suite: PathBuf, target: f64, args: ModelArgs) -> Result<i32, String> {
     let tasks = eval::load(&suite)?;
+    let _lock = control::Lock::acquire()?;
+    let stop = control::stop_signal()?;
     let mut pc = open_computer().await?;
     let mut results = Vec::new();
     for t in &tasks {
         eprintln!("== {}", t.id);
         eval::shell(t.setup.as_deref().unwrap_or("true"))?;
-        let outcome = run_task(&mut pc, &args, &t.task).await?;
+        let outcome = run_task(&mut pc, &args, &stop, &t.task).await?;
+        if outcome.halt == Halt::Stopped {
+            eprintln!("stopped: the remaining tasks were not run");
+            return Ok(outcome.halt.exit_code());
+        }
         tokio::time::sleep(Duration::from_secs(1)).await;
         let passed = eval::shell(&t.check)?;
         results.push(eval::Result {
@@ -329,6 +351,18 @@ async fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
+        Command::Stop => finish(
+            "stop",
+            control::stop()
+                .map(|pid| eprintln!("stop sent to kilat run (pid {pid})"))
+                .map(|()| 0),
+        ),
+        Command::InstallShortcut { binding } => finish(
+            "install-shortcut",
+            control::install_shortcut(&binding)
+                .map(|()| eprintln!("{binding} now runs `kilat stop`"))
+                .map(|()| 0),
+        ),
         Command::Run { task, model } => finish("run", run(task, model).await),
         Command::Eval {
             suite,
