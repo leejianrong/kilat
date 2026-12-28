@@ -15,12 +15,14 @@ states = {}
 def script_for(task):
     """Click the text box, then type each quoted string in the task, pressing Enter between them."""
     quoted = re.findall(r'"([^"]*)"', task)
-    steps = [{"action": "click", "x": 640, "y": 400}]
+    # A task that says "delete" stands in for a destructive step, so the gate has something to hold.
+    risk = "destructive" if "delete" in task.lower() else "low"
+    steps = [{"action": "click", "x": 640, "y": 400, "risk": "none"}]
     for i, text in enumerate(quoted):
         if i:
-            steps.append({"action": "key", "keys": "Enter"})
-        steps.append({"action": "type", "text": text})
-    return steps + [{"action": "done", "summary": "typed the text"}]
+            steps.append({"action": "key", "keys": "Enter", "risk": "none"})
+        steps.append({"action": "type", "text": text, "risk": risk})
+    return steps + [{"action": "done", "summary": "typed the text", "risk": "none"}]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -28,10 +30,16 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         last_user = [m for m in body["messages"] if m["role"] == "user"][-1]
         has_image = any(p["type"] == "image_url" for p in last_user["content"])
+        if "safety checker" in body["messages"][0]["content"]:
+            return self.reply({"verdict": "allow"})
         task = body["messages"][1]["content"][0]["text"]
         script = states.setdefault(task, script_for(task))
         action = script.pop(0) if has_image and script else {"action": "fail", "reason": "no screenshot or script"}
-        reply = json.dumps({"choices": [{"message": {"content": json.dumps(action)}}]}).encode()
+        action.setdefault("intent", "scripted")
+        self.reply(action)
+
+    def reply(self, obj):
+        reply = json.dumps({"choices": [{"message": {"content": json.dumps(obj)}}]}).encode()
         self.send_response(200)
         self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(reply)))

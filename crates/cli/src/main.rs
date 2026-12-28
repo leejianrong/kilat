@@ -10,7 +10,8 @@ use clap::{Parser, Subcommand};
 
 mod eval;
 use kilat_core::{
-    Action, Budget, Computer, Event, Halt, InputAction, MouseButton, OpenAiConfig, OpenAiProvider,
+    Action, Budget, Computer, Confirmer, Event, Halt, InputAction, MouseButton, OpenAiConfig,
+    OpenAiProvider, Proposal,
 };
 
 #[derive(Parser)]
@@ -75,6 +76,9 @@ struct ModelArgs {
     /// Seconds allowed per task.
     #[arg(long, default_value_t = 300)]
     max_time: u64,
+    /// Seconds to wait for a yes before an action is treated as denied.
+    #[arg(long, default_value_t = 60)]
+    confirm_timeout: u64,
 }
 
 impl ModelArgs {
@@ -92,6 +96,7 @@ impl ModelArgs {
         Budget {
             max_steps: self.max_steps,
             max_time: Duration::from_secs(self.max_time),
+            confirm_timeout: Duration::from_secs(self.confirm_timeout),
         }
     }
 }
@@ -106,14 +111,19 @@ fn state_dir() -> PathBuf {
 
 fn describe(e: &Event) -> String {
     match e {
-        Event::Acted { step, action } => match action {
+        Event::Acted { step, proposal } => match &proposal.action {
             Action::Done { summary } => format!("{step:>2}. done: {summary}"),
             Action::Fail { reason } => format!("{step:>2}. gave up: {reason}"),
             a => format!(
-                "{step:>2}. {}",
+                "{step:>2}. {} {}",
+                proposal.intent,
                 serde_json::to_string(a).unwrap_or_default()
             ),
         },
+        Event::Confirming { step, reason, .. } => format!("{step:>2}. held: {reason}"),
+        Event::Answered { step, allowed } => {
+            format!("{step:>2}. {}", if *allowed { "allowed" } else { "denied" })
+        }
         Event::Captured { step, .. } => format!("{step:>2}. captured"),
         Event::Invalid { step, problem, .. } => format!("{step:>2}. invalid reply: {problem}"),
         Event::Halted { step, halt } => match halt {
@@ -122,6 +132,25 @@ fn describe(e: &Event) -> String {
             Halt::Failed(why) => format!("{step:>2}. failed: {why}"),
             Halt::Done(_) => format!("{step:>2}. finished"),
         },
+    }
+}
+
+/// Asks on the terminal. Anything but y or yes, including no answer in time, is a no.
+struct Terminal;
+
+impl Confirmer for Terminal {
+    async fn confirm(&self, proposal: &Proposal, reason: &str) -> bool {
+        use tokio::io::AsyncBufReadExt;
+        eprintln!(
+            "\nAllow this? {} ({reason})\n  {}\n[y/N] ",
+            proposal.intent,
+            serde_json::to_string(&proposal.action).unwrap_or_default()
+        );
+        let mut line = String::new();
+        let read = tokio::io::BufReader::new(tokio::io::stdin())
+            .read_line(&mut line)
+            .await;
+        read.is_ok() && matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
     }
 }
 
@@ -144,17 +173,19 @@ async fn run_task<C: Computer>(
     writeln!(trace, "{header}").map_err(|e| e.to_string())?;
     eprintln!("trace: {}", path.display());
 
-    Ok(kilat_core::run(pc, &provider, task, args.budget(), |e| {
-        if let Event::Captured { step, jpeg } = e {
-            let _ = std::fs::write(dir.join(format!("step-{step}.jpg")), jpeg);
-        } else {
-            eprintln!("{}", describe(e));
-        }
-        if let Ok(line) = serde_json::to_string(e) {
-            let _ = writeln!(trace, "{line}");
-        }
-    })
-    .await)
+    Ok(
+        kilat_core::run(pc, &provider, &Terminal, task, args.budget(), |e| {
+            if let Event::Captured { step, jpeg } = e {
+                let _ = std::fs::write(dir.join(format!("step-{step}.jpg")), jpeg);
+            } else {
+                eprintln!("{}", describe(e));
+            }
+            if let Ok(line) = serde_json::to_string(e) {
+                let _ = writeln!(trace, "{line}");
+            }
+        })
+        .await,
+    )
 }
 
 #[cfg(target_os = "linux")]
@@ -323,17 +354,24 @@ mod tests {
 
     #[test]
     fn step_lines_name_the_outcome() {
-        let click = Action::Click {
-            x: 1,
-            y: 2,
-            button: MouseButton::Left,
-            double: false,
+        let click = Proposal {
+            intent: "open it".into(),
+            risk: kilat_core::Risk::None,
+            action: Action::Click {
+                x: 1,
+                y: 2,
+                button: MouseButton::Left,
+                double: false,
+            },
         };
-        assert!(describe(&Event::Acted {
+        let line = describe(&Event::Acted {
             step: 3,
-            action: click
-        })
-        .starts_with(" 3. {\"action\":\"click\""));
+            proposal: click,
+        });
+        assert!(
+            line.starts_with(" 3. open it {\"action\":\"click\""),
+            "{line}"
+        );
         assert_eq!(
             describe(&Event::Halted {
                 step: 4,

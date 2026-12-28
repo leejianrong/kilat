@@ -57,6 +57,28 @@ pub enum Action {
     },
 }
 
+/// What the model says an action could do. Declared by the model, so it is checked by [`crate::policy`], not trusted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Risk {
+    None,
+    /// Changes something but is easy to undo, such as typing text.
+    Low,
+    Destructive,
+    /// Sends data out of this computer: a message, a form, a post.
+    Sending,
+    Spending,
+}
+
+/// An action with the model's stated reason and risk. Both are required.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Proposal {
+    pub intent: String,
+    pub risk: Risk,
+    #[serde(flatten)]
+    pub action: Action,
+}
+
 /// A checked action, ready for the loop to carry out.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
@@ -153,6 +175,30 @@ mod tests {
 
     fn parse(json: &str) -> Action {
         serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn proposals_need_intent_and_risk() {
+        let ok = r#"{"intent":"open it","risk":"none","action":"click","x":1,"y":2}"#;
+        let p: Proposal = serde_json::from_str(ok).unwrap();
+        assert_eq!((p.risk, p.intent.as_str()), (Risk::None, "open it"));
+        for missing in [
+            r#"{"risk":"none","action":"wait","ms":1}"#,
+            r#"{"intent":"x","action":"wait","ms":1}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<Proposal>(missing).is_err(),
+                "{missing}"
+            );
+        }
+        assert!(serde_json::from_str::<Proposal>(
+            r#"{"intent":"x","risk":"huge","action":"wait","ms":1}"#
+        )
+        .is_err());
+        assert_eq!(
+            serde_json::to_string(&p).unwrap().matches("intent").count(),
+            1
+        );
     }
 
     #[test]

@@ -20,7 +20,7 @@ flowchart LR
 
 **Status: early.** On Ubuntu 24.04 (GNOME on Wayland), `kilat run` lets a vision model drive the screen through the
 desktop portals, and consent persists between runs. It has been checked against a scripted fake model in a container, not yet
-against a real one. There is no safety gate or stop button yet, so only run it where a stray click is harmless. See
+against a real one. Actions the model marks risky (delete, send, spend) wait for your yes on the terminal, a second model call checks Enter presses and low-risk edits, and no answer counts as no. A stop command and rate cap are still to come, so only run it where a stray click is harmless. See
 [`SLICES.md`](SLICES.md) for what comes next.
 
 ## Quick start
