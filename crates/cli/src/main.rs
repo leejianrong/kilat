@@ -1,11 +1,15 @@
 // Copyright 2026 Kilat contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use clap::{Parser, Subcommand};
-use kilat_core::{Computer, InputAction, MouseButton};
+use kilat_core::{
+    Action, Budget, Computer, Event, Halt, InputAction, MouseButton, OpenAiConfig, OpenAiProvider,
+};
 
 #[derive(Parser)]
 #[command(name = "kilat", version, about = "Open computer-use agent")]
@@ -25,6 +29,92 @@ enum Command {
         #[arg(long, num_args = 3, value_names = ["X", "Y", "TEXT"])]
         act: Option<Vec<String>>,
     },
+    /// Do a task on this computer with a vision model. Moves the real pointer and types.
+    ///
+    /// The API key is read from KILAT_API_KEY, never from an argument. Exit codes: 0 done, 1 failed,
+    /// 3 out of steps or time.
+    Run {
+        /// What to do, in plain words.
+        task: String,
+        /// OpenAI-compatible endpoint up to the version segment (Ollama: http://localhost:11434/v1).
+        #[arg(
+            long,
+            env = "KILAT_BASE_URL",
+            default_value = "https://api.openai.com/v1"
+        )]
+        base_url: String,
+        #[arg(long, env = "KILAT_MODEL")]
+        model: String,
+        /// The model has no tool calling: ask for the action as JSON text instead.
+        #[arg(long)]
+        no_tools: bool,
+        #[arg(long, default_value_t = 30)]
+        max_steps: u32,
+        /// Seconds for the whole run.
+        #[arg(long, default_value_t = 300)]
+        max_time: u64,
+    },
+}
+
+fn state_dir() -> PathBuf {
+    std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("kilat")
+}
+
+fn describe(e: &Event) -> String {
+    match e {
+        Event::Acted { step, action } => match action {
+            Action::Done { summary } => format!("{step:>2}. done: {summary}"),
+            Action::Fail { reason } => format!("{step:>2}. gave up: {reason}"),
+            a => format!(
+                "{step:>2}. {}",
+                serde_json::to_string(a).unwrap_or_default()
+            ),
+        },
+        Event::Invalid { step, problem, .. } => format!("{step:>2}. invalid reply: {problem}"),
+        Event::Halted { step, halt } => match halt {
+            Halt::StepBudget => format!("{step:>2}. out of steps"),
+            Halt::TimeBudget => format!("{step:>2}. out of time"),
+            Halt::Failed(why) => format!("{step:>2}. failed: {why}"),
+            Halt::Done(_) => format!("{step:>2}. finished"),
+        },
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn run(task: String, cfg: OpenAiConfig, budget: Budget) -> Result<i32, String> {
+    let provider = OpenAiProvider::new(cfg.clone()).map_err(|e| e.to_string())?;
+    let mut pc = open_computer().await?;
+    let dir = state_dir().join("sessions");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let path = dir.join(format!("{started}.jsonl"));
+    let mut trace = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+    let header = serde_json::json!({"task": task, "model": cfg.model, "base_url": cfg.base_url, "started": started});
+    writeln!(trace, "{header}").map_err(|e| e.to_string())?;
+    eprintln!("trace: {}", path.display());
+
+    let outcome = kilat_core::run(&mut pc, &provider, &task, budget, |e| {
+        eprintln!("{}", describe(e));
+        if let Ok(line) = serde_json::to_string(e) {
+            let _ = writeln!(trace, "{line}");
+        }
+    })
+    .await;
+    if let Halt::Done(summary) = &outcome.halt {
+        println!("{summary}");
+    }
+    Ok(outcome.halt.exit_code())
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn run(_: String, _: OpenAiConfig, _: Budget) -> Result<i32, String> {
+    Err("no backend for this OS yet".into())
 }
 
 fn config_dir() -> PathBuf {
@@ -36,15 +126,13 @@ fn config_dir() -> PathBuf {
 }
 
 #[cfg(target_os = "linux")]
-async fn probe(out: PathBuf, act: Option<Vec<String>>) -> Result<(), String> {
+async fn open_computer() -> Result<kilat_core::backends::gnome_wayland::GnomeWayland, String> {
     use kilat_core::backends::gnome_wayland::GnomeWayland;
-    use kilat_core::geometry::Scale;
     use std::os::unix::fs::PermissionsExt;
 
     if std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "x11") {
         return Err("this is an X11 session and only the GNOME Wayland backend exists so far (X11 is slice V5)".into());
     }
-
     let token_path = config_dir().join("portal-token");
     let token = std::fs::read_to_string(&token_path)
         .ok()
@@ -54,7 +142,7 @@ async fn probe(out: PathBuf, act: Option<Vec<String>>) -> Result<(), String> {
     } else {
         eprintln!("no saved portal token: expect a consent dialog");
     }
-    let mut pc = GnomeWayland::open(token.as_deref())
+    let pc = GnomeWayland::open(token.as_deref())
         .await
         .map_err(|e| e.to_string())?;
     if let Some(t) = pc.restore_token() {
@@ -63,6 +151,14 @@ async fn probe(out: PathBuf, act: Option<Vec<String>>) -> Result<(), String> {
         std::fs::set_permissions(&token_path, std::fs::Permissions::from_mode(0o600))
             .map_err(|e| e.to_string())?;
     }
+    Ok(pc)
+}
+
+#[cfg(target_os = "linux")]
+async fn probe(out: PathBuf, act: Option<Vec<String>>) -> Result<(), String> {
+    use kilat_core::geometry::Scale;
+
+    let mut pc = open_computer().await?;
     let frame = pc.capture().await.map_err(|e| e.to_string())?;
     std::fs::write(&out, &frame.jpeg).map_err(|e| e.to_string())?;
     eprintln!(
@@ -120,5 +216,59 @@ async fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
+        Command::Run {
+            task,
+            base_url,
+            model,
+            no_tools,
+            max_steps,
+            max_time,
+        } => {
+            let cfg = OpenAiConfig {
+                base_url,
+                model,
+                api_key: std::env::var("KILAT_API_KEY").ok(),
+                tool_calls: !no_tools,
+                timeout: Duration::from_secs(60),
+            };
+            let budget = Budget {
+                max_steps,
+                max_time: Duration::from_secs(max_time),
+            };
+            match run(task, cfg, budget).await {
+                Ok(code) => ExitCode::from(code as u8),
+                Err(e) => {
+                    eprintln!("run failed: {e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn step_lines_name_the_outcome() {
+        let click = Action::Click {
+            x: 1,
+            y: 2,
+            button: MouseButton::Left,
+            double: false,
+        };
+        assert!(describe(&Event::Acted {
+            step: 3,
+            action: click
+        })
+        .starts_with(" 3. {\"action\":\"click\""));
+        assert_eq!(
+            describe(&Event::Halted {
+                step: 4,
+                halt: Halt::StepBudget
+            }),
+            " 4. out of steps"
+        );
     }
 }

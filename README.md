@@ -18,9 +18,10 @@ flowchart LR
   class C done
 ```
 
-**Status: early.** Only the green box exists. On Ubuntu 24.04 (GNOME on Wayland), `kilat probe` captures the screen
-through the desktop portals, clicks, and types, and consent persists between runs. The agent loop, model connection and
-safety gate are next; see [`SLICES.md`](SLICES.md).
+**Status: early.** On Ubuntu 24.04 (GNOME on Wayland), `kilat run` lets a vision model drive the screen through the
+desktop portals, and consent persists between runs. It has been checked against a scripted fake model in a container, not yet
+against a real one. There is no safety gate or stop button yet, so only run it where a stray click is harmless. See
+[`SLICES.md`](SLICES.md) for what comes next.
 
 ## Quick start
 
@@ -45,7 +46,19 @@ make build
 ./target/debug/kilat probe --out frame.jpg --act 640 400 "hello"    # click at 640,400 and type; moves your real pointer
 ```
 
-Coordinates are in pixels of the captured frame. Anything that lets a model drive your input should be tried in the
+To give a task to a model (hosted, or local through Ollama's OpenAI-compatible endpoint). This moves the real pointer and types:
+
+```sh
+export KILAT_API_KEY=...                       # omit for a local model
+./target/debug/kilat run --model gpt-4o "open the calculator and compute 17 times 23"
+./target/debug/kilat run --base-url http://localhost:11434/v1 --model qwen2.5vl --no-tools "..."
+```
+
+It prints each step, saves a JSONL trace under `~/.local/state/kilat/sessions/`, and exits 0 when done, 1 on failure, 3
+when it runs out of steps (`--max-steps`, default 30) or time (`--max-time`, default 300 s). `--no-tools` is for models
+without tool calling. `make testenv-run` runs the same command in the container against a scripted fake model.
+
+For `probe`, coordinates are in pixels of the captured frame. Anything that lets a model drive your input should be tried in the
 container or a VM first.
 
 ## Learn more

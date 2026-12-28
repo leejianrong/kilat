@@ -41,4 +41,7 @@ testenv-down: ## stop the test container
 testenv-typing: testenv-up ## V1 demo: consent, capture, click and type 5 fresh sessions in the container
 	podman exec $(TESTENV) /testenv/typing_check.sh; rc=$$?; $(MAKE) -s testenv-down; exit $$rc
 
-.PHONY: help check deny hooks build testenv-build testenv-up testenv-down testenv-typing
+testenv-run: testenv-up ## V2 demo: `kilat run` with a scripted fake model drives the real backend
+	podman exec $(TESTENV) /testenv/run_check.sh; rc=$$?; $(MAKE) -s testenv-down; exit $$rc
+
+.PHONY: help check deny hooks build testenv-build testenv-up testenv-down testenv-typing testenv-run
