@@ -59,6 +59,7 @@ pub fn table(model: &str, results: &[Result]) -> String {
             Halt::Failed(_) => "failed",
             Halt::StepBudget => "out of steps",
             Halt::TimeBudget => "out of time",
+            Halt::Stopped => "stopped",
         };
         let mark = if r.passed { "PASS" } else { "FAIL" };
         let _ = writeln!(out, "{mark}  {:<24} {halt}, {} steps", r.id, r.steps);

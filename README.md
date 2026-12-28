@@ -20,7 +20,7 @@ flowchart LR
 
 **Status: early.** On Ubuntu 24.04 (GNOME on Wayland), `kilat run` lets a vision model drive the screen through the
 desktop portals, and consent persists between runs. It has been checked against a scripted fake model in a container, not yet
-against a real one. Actions the model marks risky (delete, send, spend) wait for your yes on the terminal, a second model call checks Enter presses and low-risk edits, and no answer counts as no. A stop command and rate cap are still to come, so only run it where a stray click is harmless. See
+against a real one. Actions the model marks risky (delete, send, spend) wait for your yes on the terminal, a second model call checks Enter presses and low-risk edits, and no answer counts as no. `kilat stop` (or Ctrl-C) ends a run within a second with exit code 2, and no more than 2 actions start per second. Treat it as unfinished: prompt injection cannot be fully prevented, and an action the model calls harmless is not checked. See
 [`SLICES.md`](SLICES.md) for what comes next.
 
 ## Quick start
@@ -54,9 +54,9 @@ export KILAT_API_KEY=...                       # omit for a local model
 ./target/debug/kilat run --base-url http://localhost:11434/v1 --model qwen2.5vl --no-tools "..."
 ```
 
-It prints each step, saves a JSONL trace and every screenshot it saw under `~/.local/state/kilat/sessions/<id>/` (screenshots can show private content), and exits 0 when done, 1 on failure, 3
+It prints each step, saves a JSONL trace and every screenshot it saw under `~/.local/state/kilat/sessions/<id>/` (screenshots can show private content), and exits 0 when done, 1 on failure, 2 when stopped, 3
 when it runs out of steps (`--max-steps`, default 30) or time (`--max-time`, default 300 s). `--no-tools` is for models
-without tool calling. `make testenv-run` runs the same command in the container against a scripted fake model.
+without tool calling. Run `kilat install-shortcut` once to bind Ctrl+Alt+K to `kilat stop` in GNOME; that changes your desktop settings, and I have not yet checked a real key press fires it. `make testenv-run` runs the same command in the container against a scripted fake model.
 
 `kilat eval suite.json` runs a list of tasks, each with a shell check, and prints a pass/fail table; `make testenv-eval` runs the
 container suite in `testenv/suite.json`.
