@@ -1,6 +1,6 @@
-# Freefall: Plan
+# Kilat: Plan
 
-Status: agreed (round 1) · Milestone: MVP · Working name `freefall`, rename freely.
+Status: agreed (round 1) · Milestone: MVP · Working name `kilat` (Malay for lightning).
 
 ## Problem
 
@@ -14,7 +14,7 @@ on Ubuntu today) is badly served because it forbids the unrestricted screen grab
 
 ## Solution
 
-You type a task into a small command bar (or run `freefall run "..."`). Freefall looks at your screen, asks the
+You type a task into a small command bar (or run `kilat run "..."`). Kilat looks at your screen, asks the
 vision model you configured what to do next, and moves the real pointer and types for you, one step at a time, until
 the task is done or you stop it. You pick the model: any OpenAI-compatible endpoint, hosted or local. A visible
 indicator shows when it is in control, anything destructive pauses for your confirmation, and one keystroke or
@@ -84,7 +84,7 @@ Success targets are in the register (Q22): suite pass rate and per-step latency,
 | S4 | `Perceiver` interface turns a screen into an `Observation`. MVP implementation sends the raw screenshot. Element-ID observations come later behind the same interface | ADR-0004 |
 | S5 | Provider client for OpenAI-compatible chat with tool calls, falling back to JSON-in-text for models without tool calling | ADR-0005 |
 | S6 | Safety gate in the executor: action schema carries an intent field, a separate verifier call reviews risky actions, the human confirms destructive ones, budgets cap runs | ADR-0006 |
-| S7 | Stop path that works on Wayland: a `freefall stop` command bound to a desktop-level shortcut, plus a stop button in the UI | ADR-0006 |
+| S7 | Stop path that works on Wayland: a `kilat stop` command bound to a desktop-level shortcut, plus a stop button in the UI | ADR-0006 |
 | S8 | Session store: one JSONL trace per session under the XDG data directory, frames kept only with `--keep-frames` | ADR-0008 |
 
 ## Affordances
@@ -103,10 +103,10 @@ Success targets are in the register (Q22): suite pass rate and per-step latency,
 
 | Affordance | Kind | Wires to |
 |------------|------|----------|
-| `freefall run "<task>"` | CLI, prints steps, exit code 0 done, 1 failed, 2 stopped, 3 budget | local API |
-| `freefall stop` | CLI, for the desktop shortcut | local API |
-| `freefall probe` | CLI, captures one frame and does a test click or type, for diagnosing backends | `Computer` |
-| `freefall eval` | CLI, runs the task suite against a model | local API |
+| `kilat run "<task>"` | CLI, prints steps, exit code 0 done, 1 failed, 2 stopped, 3 budget | local API |
+| `kilat stop` | CLI, for the desktop shortcut | local API |
+| `kilat probe` | CLI, captures one frame and does a test click or type, for diagnosing backends | `Computer` |
+| `kilat eval` | CLI, runs the task suite against a model | local API |
 | Session JSONL trace | Store | S8 |
 | Portal restore tokens | Store, in config dir | S2 |
 
@@ -130,7 +130,7 @@ Success targets are in the register (Q22): suite pass rate and per-step latency,
 
 Test at the seams with the fewest layers: a fake `Computer` backed by a scripted screen and a fake provider
 returning canned actions cover the loop and safety gate in milliseconds. The real backends are covered by
-`freefall probe` and a small end-to-end task suite run on real desktops, since pixels, portals and input cannot be
+`kilat probe` and a small end-to-end task suite run on real desktops, since pixels, portals and input cannot be
 mocked honestly. Model quality is measured by the suite with a fixed task list and pass criteria, never by
 judging screenshots by eye. Per-slice plans are in `SLICES.md`.
 

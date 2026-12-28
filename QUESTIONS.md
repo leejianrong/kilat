@@ -18,7 +18,7 @@ None. Round 1 closed on 2026-12-27.
 | Q5 | How do any models click accurately? | DECIDED (F2) | Pixel coordinates by default. Marks mode via the accessibility tree is optional and arrives with the perception layer | ADR-0004, SLICES P2 |
 | Q6 | Voice in the MVP? | DECIDED (F3) | No. Typing first, local push-to-talk next | SLICES P3 |
 | Q7 | Stack | DECIDED (F4) | Rust core, Tauri shell, thin web UI | ADR-0002 |
-| Q8 | Build or fork? | DECIDED (F5) | Thin new core, borrow patterns. Survey in V1 step 1, findings to be recorded here | SLICES V1 |
+| Q8 | Build or fork? | DECIDED (F5), survey done | Thin new core, borrow patterns. Survey below found one close overlap (trycua/cua Cua Driver); evaluating it as a backend or dependency is now an open question, Q31 | QUESTIONS §Survey |
 | Q9 | Safety strictness | DECIDED (F6) | Enforced by the executor, not by the prompt | ADR-0006 |
 | Q10 | Make non-vision LLMs work too? | DECIDED | Yes, post-MVP perception layer. MVP keeps the seam | ADR-0004 |
 | Q11 | Provider interface | ASSUMED | One OpenAI-compatible chat adapter, covers hosted and Ollama | ADR-0005 |
@@ -40,7 +40,8 @@ None. Round 1 closed on 2026-12-27.
 | Q27 | Hosted architecture | DEFERRED | Cloud desktop or relay to a user machine, accounts, billing. Needs its own plan | ADR-0008 |
 | Q28 | Telemetry | ASSUMED | None | ADR-0008 |
 | Q29 | X11 support | ASSUMED | Small backend after the loop works, also the fallback if Wayland consent fails | SLICES V5 |
-| Q30 | Name | ASSUMED | `freefall`, working title | PLAN |
+| Q31 | Build our own Linux/Windows/macOS backends, or depend on or contribute to `cua-driver` (MIT, Rust)? | DECIDED | Finish V1 on our own backend, then evaluate cua-driver (card KIL-10) before starting the Windows and macOS slices (V6, V7) | QUESTIONS §Survey |
+| Q30 | Name | ASSUMED | `kilat` (Malay for lightning), renamed from the earlier working title | PLAN |
 
 ## Coverage
 
@@ -58,3 +59,26 @@ None. Round 1 closed on 2026-12-27.
 | Measurable success | Q22 |
 | Security and secrets | Q9, Q18, Q28 |
 | Versioning and migration | Q19 |
+
+## Survey (KIL-1, 2026-12-28)
+
+Facts from the GitHub API and README text on the date above, plus web search where noted. Licences are the repo-level
+SPDX tags unless stated; nothing here was run.
+
+| Project | Licence | State | Platforms | Relevance to Kilat |
+|---|---|---|---|---|
+| trycua/cua (Cua Driver) | MIT | Active, pushed 2026-12-28, Rust | macOS, Windows, Linux incl. GNOME Wayland | **Closest overlap.** Rust crates per platform (`platform-linux`, `platform-windows`, `platform-macos`), a `cua-perception` crate, AT-SPI element coordinates, and a GNOME Shell helper extension that supplies window geometry, window activation, keyboard layout state, capture and an on-screen agent cursor. Exposes tools over CLI and MCP and also sells a hosted macOS cloud. |
+| simular-ai/Agent-S | Apache-2.0 | Active, pushed 2026-12-26 | macOS and Windows apps, Linux badge | Pattern worth copying: a main planning model plus a separate grounding model (UI-TARS-1.5-7B) that turns "click the Save button" into coordinates. Directly informs the model-agnostic and perception-layer plans. |
+| bytedance/UI-TARS-desktop | Apache-2.0 | **Archived**, last push 2026-10-09 | Windows and macOS | Not a base. Useful only as a source of ideas and for the UI-TARS grounding models. |
+| openinterpreter/openinterpreter | Apache-2.0 | Active, Rust rewrite | macOS, Linux, Windows | A terminal and desktop agent with sandboxing and provider choice. Not a GUI-control backend. Older reports of AGPL refer to the previous Python version; the repo tag now says Apache-2.0. |
+| anthropics/claude-quickstarts (computer-use demo) | MIT | Active | Docker with X11 and xdotool | Reference loop and tool schema only. X11, so it does not help with Wayland. |
+| microsoft/OmniParser | CC-BY-4.0 (repo) | Active | n/a | Licence trap for the perception layer: the model card reports the original `icon_detect` weights as AGPL-3.0 and `icon_detect_v3` and `icon_caption` as MIT. Verify per-folder LICENSE files before adopting any weights (ADR-0001). |
+| browser-use/browser-use | MIT | Active | Browser only | Out of scope (browser, not desktop), but a good reference for the agent loop and action vocabulary. |
+
+**What this changes**
+- Cua Driver already does several things Kilat marked out of MVP scope on GNOME Wayland (agent cursor overlay, active
+  window and per-window geometry, keyboard layout awareness), by shipping a small GNOME Shell extension. That needs
+  the user to install an extension, which is a heavier ask than our portal-only path, but it unlocks Q24 and Q26.
+- Its licence (MIT) is compatible with Apache-2.0 (ADR-0001), so depending on or borrowing its crates is allowed.
+- Open decision: Q31. Kilat's differentiators remain the model-agnostic loop, the safety gate, the vision layer for
+  text-only models and the hosted path, not the OS backends.

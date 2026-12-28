@@ -1,12 +1,18 @@
 [package]
-name = "freefall-core"
+name = "kilat-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Computer-use agent core: Computer trait, actions, backends"
 
 [dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 thiserror = "2"
 
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.14.3", features = ["screencast", "remote_desktop"] }
+pipewire = "0.10.1"
+tokio = { version = "1.55.1", features = ["rt", "macros", "sync", "time"] }

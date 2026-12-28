@@ -1,0 +1,12 @@
+Headless GNOME (46) session for testing kilat without touching the real desktop.
+
+  podman build -t kilat-testenv testenv
+  podman run --rm -d --name kilat-t \
+    -v "$PWD/target/debug/kilat:/usr/local/bin/kilat:ro" -v "$PWD/testenv:/testenv:ro" kilat-testenv sleep 3600
+  podman exec -d kilat-t bash -c '. /tmp/session.env; gnome-text-editor'
+  podman exec kilat-t bash -c '. /tmp/session.env; kilat probe --out /tmp/p.jpg'
+  podman exec kilat-t bash -c '. /tmp/session.env; /testenv/shot.py /tmp/s.png' && podman cp kilat-t:/tmp/s.png .
+
+First run shows the portal consent dialog inside the session. Look with shot.py, then approve it with click.py:
+turn on "Allow Remote Interaction", then press Share. The dialog layout settles after a second or two; screenshot first.
+The restore token then makes later runs silent for the life of the container.

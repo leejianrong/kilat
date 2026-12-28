@@ -32,3 +32,14 @@ The riskiest unknown is tackled first. Features that need compositor cooperation
 mouse-takeover detection, global stop hotkey from inside the app, per-app rules. Stop works through a
 desktop-bound shortcut (ADR-0006). KDE and wlroots compositors are untested until someone tries them. If consent
 cannot persist on GNOME 46, the plan falls back to the Xorg session and the pitch for Wayland changes.
+
+## Measured on GNOME 46 (headless test session, 2026-12-28)
+
+- Consent persists: the second `kilat probe` with the saved restore token showed no dialog.
+- A click after a single instant pointer jump is ignored by GTK. Approaching in small steps with short pauses works.
+- GNOME drops the first input event of every fresh RemoteDesktop session, whether it comes through the portal or
+  through Mutter's own D-Bus API, and with or without a click before it. Shift, Pause and F24 taps did not absorb it.
+  A VoidSymbol key tap does, so the backend sends one before the first typed text. With that, five fresh sessions
+  each typed a 40-character string with no loss (`testenv/typing_check.sh`).
+- The portal dialog's "Allow Remote Interaction" toggle is off by default. Without it the session has no input
+  devices, and the backend now returns an error saying so instead of failing on the first click.

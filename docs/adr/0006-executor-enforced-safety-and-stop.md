@@ -20,7 +20,7 @@ Safety lives in the executor, outside the model's control:
 3. Actions classed as destructive, sending, or spending need explicit human confirmation. No answer within the
    timeout counts as denial.
 4. Hard caps on steps, wall time and actions per second. The model cannot raise them.
-5. Stop is a daemon command, `freefall stop`. The installer binds it to a GNOME custom shortcut with `gsettings`. The UI
+5. Stop is a daemon command, `kilat stop`. The installer binds it to a GNOME custom shortcut with `gsettings`. The UI
    also has an always-visible Stop button. Stop is never routed through the model.
 
 ## Alternatives considered

@@ -1,4 +1,4 @@
-# Freefall: Slices
+# Kilat: Slices
 
 Vertical increments. Each ends in something you can demonstrate. Slice 1 confronts the riskiest unknown: whether
 a Wayland desktop will let an unprivileged app see the screen and drive input with consent that persists.
@@ -15,9 +15,9 @@ a Wayland desktop will let an unprivileged app see the screen and drive input wi
 3. GNOME Wayland backend: open a combined ScreenCast and RemoteDesktop portal session, read PipeWire frames, encode
    one JPEG, inject pointer move, click and key events. (ADR-0003)
 4. Store the portal restore token and reuse it on the next launch.
-5. `freefall probe`: capture a frame, write it to a path, move to given coordinates, click, type "hello".
+5. `kilat probe`: capture a frame, write it to a path, move to given coordinates, click, type "hello".
 
-**Demo:** with a text editor focused, run `freefall probe`. A frame file appears, the pointer moves, and "hello" is
+**Demo:** with a text editor focused, run `kilat probe`. A frame file appears, the pointer moves, and "hello" is
 typed. Quit and run it again: no consent dialog appears the second time.
 
 **Rests on assumptions:** Q23 (the portal restore token persists consent on GNOME 46). If wrong, the fallback is a
@@ -27,9 +27,9 @@ one-time consent per login, or the Ubuntu on Xorg session via Q29, and the produ
 
 #### End-to-end
 
-- On the Ubuntu 24.04 Wayland box, `freefall probe` exits 0 and typed text appears in a focused gedit window.
-- A second `freefall probe` after a fresh process start shows no portal dialog.
-- If the portal is denied or missing, `freefall probe` exits non-zero with a message naming the portal and what to enable.
+- On the Ubuntu 24.04 Wayland box, `kilat probe` exits 0 and typed text appears in a focused gedit window.
+- A second `kilat probe` after a fresh process start shows no portal dialog.
+- If the portal is denied or missing, `kilat probe` exits non-zero with a message naming the portal and what to enable.
 
 #### Integration
 
@@ -50,12 +50,12 @@ one-time consent per login, or the Ubuntu on Xorg session via Q29, and the produ
 1. `Observation` and `Action` types and the `Perceiver` interface with the raw-screenshot implementation. (ADR-0004)
 2. OpenAI-compatible client with tool calling and JSON-in-text fallback, image input, timeouts, retries. (ADR-0005)
 3. Agent loop with step and time budgets, invalid-action re-prompt, final report on every halt.
-4. Daemon local API on a Unix socket and `freefall run` printing steps with exit codes. (ADR-0002)
+4. Daemon local API on a Unix socket and `kilat run` printing steps with exit codes. (ADR-0002)
 5. JSONL session trace. (ADR-0008)
-6. `freefall eval` with a first five-task suite: type text in gedit, change a setting in GNOME Settings, create a
+6. `kilat eval` with a first five-task suite: type text in gedit, change a setting in GNOME Settings, create a
    folder in Files, calculate in Calculator, open a URL in Firefox.
 
-**Demo:** `freefall run "open the calculator and compute 17 times 23"` completes and the trace shows each step.
+**Demo:** `kilat run "open the calculator and compute 17 times 23"` completes and the trace shows each step.
 Switch the model name in config to a local Ollama vision model and re-run the same task.
 
 **Rests on assumptions:** Q11 (OpenAI-compatible is enough) and Q12 (JSON-in-text fallback works for weaker models).
@@ -65,14 +65,14 @@ Switch the model name in config to a local Ollama vision model and re-run the sa
 #### End-to-end
 
 - The calculator task finishes with 391 displayed, on one hosted model and one local model.
-- `freefall eval` prints a pass/fail table per task and per model, and exits non-zero if the pass rate is under target (7 of 10 once the suite reaches ten tasks).
+- `kilat eval` prints a pass/fail table per task and per model, and exits non-zero if the pass rate is under target (7 of 10 once the suite reaches ten tasks).
 - Killing the network mid-run halts with exit 1 and a report of steps taken.
 
 #### Integration
 
 - Loop against a fake `Computer` and a scripted fake provider finishes, and halts correctly on step budget, time budget, repeated invalid actions and provider errors.
 - Provider adapter sends the frame as an image part and parses both tool-call and JSON-in-text replies.
-- Second `freefall run` while one is active is rejected with the active session ID.
+- Second `kilat run` while one is active is rejected with the active session ID.
 
 #### Unit
 
@@ -90,7 +90,7 @@ Switch the model name in config to a local Ollama vision model and re-run the sa
 2. Verifier call: for actions with any risk other than none, ask a separate prompt with the frame and the proposed
    action whether it is destructive or sends data out.
 3. Confirmation flow: daemon pauses, the CLI prompts on the terminal, anything unconfirmed times out as denied.
-4. `freefall stop` and the command that installs a GNOME custom shortcut for it through `gsettings`.
+4. `kilat stop` and the command that installs a GNOME custom shortcut for it through `gsettings`.
 5. Hard caps: max steps, max wall time, max actions per second.
 
 **Demo:** ask it to "delete the file test.txt in my Documents folder". It pauses and asks. Deny it and the file
@@ -105,7 +105,7 @@ labelled like send, delete, or pay.
 #### End-to-end
 
 - A delete task is paused and the file is untouched until confirmation is given.
-- `freefall stop` ends an active run within 1 second and exits with code 2.
+- `kilat stop` ends an active run within 1 second and exits with code 2.
 - A run past the step cap ends with code 3 and a report.
 
 #### Integration
@@ -227,7 +227,7 @@ labelled like send, delete, or pay.
 #### End-to-end
 
 - Suite on macOS 26 meets the same target.
-- Without Screen Recording permission, `freefall probe` exits non-zero and says which permission to grant and where.
+- Without Screen Recording permission, `kilat probe` exits non-zero and says which permission to grant and where.
 
 #### Integration
 

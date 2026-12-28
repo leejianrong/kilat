@@ -1,8 +1,9 @@
-// Copyright 2026 Freefall contributors
+// Copyright 2026 Kilat contributors
 // SPDX-License-Identifier: Apache-2.0
 
 //! Core types for the computer-use agent. See docs/adr/0004.
 
+pub mod backends;
 pub mod computer;
 pub mod geometry;
 

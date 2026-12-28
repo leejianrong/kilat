@@ -1,6 +1,11 @@
 .DEFAULT_GOAL := help
 PW_DEV ?= $(HOME)/.local/pw-dev/usr/lib/x86_64-linux-gnu/pkgconfig
 export PKG_CONFIG_PATH := $(PW_DEV):$(PKG_CONFIG_PATH)
+# bindgen cannot find clang's stdbool.h on this box (libclang without its resource dir); gcc's copy works.
+GCC_INC := $(wildcard /usr/lib/gcc/x86_64-linux-gnu/*/include/stdbool.h)
+ifneq ($(GCC_INC),)
+export BINDGEN_EXTRA_CLANG_ARGS ?= -I$(dir $(firstword $(GCC_INC)))
+endif
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
@@ -10,7 +15,27 @@ check: ## fast gate: fmt, clippy, tests (what pre-push and CI run)
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo test --workspace
 
+build: ## debug build
+	cargo build --workspace
+
 hooks: ## install the pre-push hook
 	install -m 755 scripts/pre-push .git/hooks/pre-push
 
-.PHONY: help check hooks
+TESTENV := kilat-testenv-run
+
+testenv-build: ## build the headless GNOME test image
+	podman build -q -t kilat-testenv testenv
+
+testenv-up: build testenv-build ## start the test container (waits for the session)
+	-podman rm -f -t0 $(TESTENV) >/dev/null 2>&1
+	podman run --rm -d --name $(TESTENV) -v "$(CURDIR)/target/debug/kilat:/usr/local/bin/kilat:ro" \
+	  -v "$(CURDIR)/testenv:/testenv:ro" kilat-testenv sleep 3600 >/dev/null
+	@until podman exec $(TESTENV) test -f /tmp/session.env && podman exec $(TESTENV) bash -c '. /tmp/session.env; busctl --user list | grep -q org.freedesktop.portal.Desktop'; do sleep 1; done; sleep 4
+
+testenv-down: ## stop the test container
+	-podman rm -f -t0 $(TESTENV) >/dev/null 2>&1
+
+testenv-typing: testenv-up ## V1 demo: consent, capture, click and type 5 fresh sessions in the container
+	podman exec $(TESTENV) /testenv/typing_check.sh; rc=$$?; $(MAKE) -s testenv-down; exit $$rc
+
+.PHONY: help check hooks build testenv-build testenv-up testenv-down testenv-typing

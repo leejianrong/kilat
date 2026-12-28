@@ -1,4 +1,4 @@
-// Copyright 2026 Freefall contributors
+// Copyright 2026 Kilat contributors
 // SPDX-License-Identifier: Apache-2.0
 
 /// Maps points from the pixel space of a frame the model saw to real screen coordinates.
