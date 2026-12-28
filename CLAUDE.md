@@ -9,6 +9,9 @@ Trust the code over the docs where they differ.
 - Dev box is Ubuntu 24.04 GNOME Wayland. Real-desktop checks run through `kilat probe`.
 
 ## Conventions
+- Writing code: follow the `lean-code` skill. Read what exists first, write the smallest diff, delete what the change supersedes,
+  comment only a non-obvious why, and put the net line change (`+N / -M`) in the PR description.
+- Setup and gates follow the `dev-playbook` skill: `make check` locally, the same checks in CI, a test for every fix.
 - One branch per slice or card off `main`, PR-only, squash merge once `make check` is green.
 - Apache-2.0 header on every source file. No GPL/AGPL dependencies (ADR-0001).
 - Tests: fake `Computer` and fake provider for the loop; real backends are checked by `probe` and the eval suite.
