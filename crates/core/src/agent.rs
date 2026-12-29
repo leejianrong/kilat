@@ -7,10 +7,10 @@ use std::collections::VecDeque;
 use std::future::Future;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
-use crate::action::{Proposal, Risk, Step};
+use crate::action::{Action, Proposal, Risk, Step};
 use crate::computer::Computer;
 use crate::geometry::Scale;
 use crate::policy::{gate, Gate};
@@ -31,7 +31,7 @@ pub struct Budget {
     pub max_actions_per_sec: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "halt", content = "detail", rename_all = "snake_case")]
 pub enum Halt {
     Done(String),
@@ -54,7 +54,7 @@ impl Halt {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Event {
     /// A screenshot was taken for this step. The bytes are not serialised; observers save them if they want them.
@@ -73,6 +73,7 @@ pub enum Event {
         step: u32,
         intent: String,
         risk: Risk,
+        action: Action,
         reason: String,
     },
     Answered {
@@ -293,6 +294,7 @@ pub async fn run<C: Computer, P: Provider, F: Confirmer>(
                         step,
                         intent: proposal.intent.clone(),
                         risk: proposal.risk,
+                        action: proposal.action.clone(),
                         reason: reason.clone(),
                     });
                     let asked = confirmer.confirm(&proposal, &reason);

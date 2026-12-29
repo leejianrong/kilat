@@ -45,3 +45,10 @@ Protection is real for anything the model or the verifier flags, and the damage 
 the caps. Misclassification is possible in both directions: too many prompts, or a missed destructive action. Stop
 depends on the user's shortcut still being bound. The docs must say plainly that prompt injection cannot be fully
 prevented.
+
+## Refinement (V4 build)
+
+The run lock and `kilat stop` by signal are gone. The daemon holds the one-active-session rule, and `kilat stop`,
+Ctrl-C and the UI's Stop all end a session through the same API call, which the loop races against every wait without
+asking the model. A confirmation is a pending answer on the session; no answer within the timeout, or end of input on
+the terminal, is a no. Measured in the container: stop to exit 2 in under 10 ms.

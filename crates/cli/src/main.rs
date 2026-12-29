@@ -8,13 +8,14 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 
+mod client;
 mod control;
 mod daemon;
 mod eval;
 mod report;
 use daemon::{Limits, RunRequest};
 use kilat_core::{
-    Action, Computer, Confirmer, Event, Halt, InputAction, MouseButton, OpenAiProvider, Proposal,
+    Action, Computer, Confirmer, Event, Halt, InputAction, MouseButton, OpenAiProvider,
 };
 
 #[derive(Parser)]
@@ -144,25 +145,6 @@ fn describe(e: &Event) -> String {
     }
 }
 
-/// Asks on the terminal. Anything but y or yes, including no answer in time, is a no.
-struct Terminal;
-
-impl Confirmer for Terminal {
-    async fn confirm(&self, proposal: &Proposal, reason: &str) -> bool {
-        use tokio::io::AsyncBufReadExt;
-        eprintln!(
-            "\nAllow this? {} ({reason})\n  {}\n[y/N] ",
-            proposal.intent,
-            serde_json::to_string(&proposal.action).unwrap_or_default()
-        );
-        let mut line = String::new();
-        let read = tokio::io::BufReader::new(tokio::io::stdin())
-            .read_line(&mut line)
-            .await;
-        read.is_ok() && matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
-    }
-}
-
 /// Runs one task and writes its trace and screenshots under `sessions/<id>`. `on_event` sees every event as well.
 async fn run_task<C: Computer, F: Confirmer>(
     pc: &mut C,
@@ -202,38 +184,45 @@ async fn run_task<C: Computer, F: Confirmer>(
     .await)
 }
 
-fn new_session_id() -> String {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis())
-        .to_string()
-}
-
 /// Terminal observer: one line per step on stderr.
-fn print_event(e: &Event) {
+pub(crate) fn print_event(e: &Event) {
     if !matches!(e, Event::Captured { .. }) {
         eprintln!("{}", describe(e));
     }
 }
 
-#[cfg(target_os = "linux")]
 async fn run(task: String, args: ModelArgs) -> Result<i32, String> {
-    let _lock = control::Lock::acquire()?;
     let stop = control::stop_signal()?;
-    let mut pc = open_computer().await?;
-    let outcome = run_task(
-        &mut pc,
-        &args.request(&task),
-        &new_session_id(),
-        &Terminal,
-        &stop,
-        print_event,
-    )
-    .await?;
-    if let Halt::Done(summary) = &outcome.halt {
+    let (halt, _) = client::run_session(&args.request(&task), &stop).await?;
+    if let Halt::Done(summary) = &halt {
         println!("{summary}");
     }
-    Ok(outcome.halt.exit_code())
+    Ok(halt.exit_code())
+}
+
+async fn eval(suite: PathBuf, target: f64, args: ModelArgs) -> Result<i32, String> {
+    let tasks = eval::load(&suite)?;
+    let stop = control::stop_signal()?;
+    let mut results = Vec::new();
+    for t in &tasks {
+        eprintln!("== {}", t.id);
+        eval::shell(t.setup.as_deref().unwrap_or("true"))?;
+        let (halt, steps) = client::run_session(&args.request(&t.task), &stop).await?;
+        if halt == Halt::Stopped {
+            eprintln!("stopped: the remaining tasks were not run");
+            return Ok(halt.exit_code());
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let passed = eval::shell(&t.check)?;
+        results.push(eval::Result {
+            id: t.id.clone(),
+            passed,
+            halt,
+            steps,
+        });
+    }
+    print!("{}", eval::table(&args.model, &results));
+    Ok(i32::from(eval::pass_rate(&results) < target))
 }
 
 /// Opens the computer for each session and closes it after, so the screen-share indicator is off between runs.
@@ -271,52 +260,6 @@ async fn serve() -> Result<(), String> {
 
 #[cfg(not(target_os = "linux"))]
 async fn serve() -> Result<(), String> {
-    Err("no backend for this OS yet".into())
-}
-
-#[cfg(target_os = "linux")]
-async fn eval(suite: PathBuf, target: f64, args: ModelArgs) -> Result<i32, String> {
-    let tasks = eval::load(&suite)?;
-    let _lock = control::Lock::acquire()?;
-    let stop = control::stop_signal()?;
-    let mut pc = open_computer().await?;
-    let mut results = Vec::new();
-    for t in &tasks {
-        eprintln!("== {}", t.id);
-        eval::shell(t.setup.as_deref().unwrap_or("true"))?;
-        let outcome = run_task(
-            &mut pc,
-            &args.request(&t.task),
-            &new_session_id(),
-            &Terminal,
-            &stop,
-            print_event,
-        )
-        .await?;
-        if outcome.halt == Halt::Stopped {
-            eprintln!("stopped: the remaining tasks were not run");
-            return Ok(outcome.halt.exit_code());
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        let passed = eval::shell(&t.check)?;
-        results.push(eval::Result {
-            id: t.id.clone(),
-            passed,
-            halt: outcome.halt,
-            steps: outcome.steps,
-        });
-    }
-    print!("{}", eval::table(&args.model, &results));
-    Ok(i32::from(eval::pass_rate(&results) < target))
-}
-
-#[cfg(not(target_os = "linux"))]
-async fn run(_: String, _: ModelArgs) -> Result<i32, String> {
-    Err("no backend for this OS yet".into())
-}
-
-#[cfg(not(target_os = "linux"))]
-async fn eval(_: PathBuf, _: f64, _: ModelArgs) -> Result<i32, String> {
     Err("no backend for this OS yet".into())
 }
 
@@ -409,8 +352,15 @@ async fn probe(_: PathBuf, _: Option<Vec<String>>) -> Result<(), String> {
     Err("no backend for this OS yet".into())
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
+    let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+    let code = rt.block_on(real_main());
+    // A confirmation prompt still waiting on stdin must not keep the process alive after the run ended.
+    rt.shutdown_background();
+    code
+}
+
+async fn real_main() -> ExitCode {
     match Cli::parse().command {
         Command::Probe { out, act } => match probe(out, act).await {
             Ok(()) => ExitCode::SUCCESS,
@@ -429,8 +379,9 @@ async fn main() -> ExitCode {
         Command::Daemon => finish("daemon", serve().await.map(|()| 0)),
         Command::Stop => finish(
             "stop",
-            control::stop()
-                .map(|pid| eprintln!("stop sent to kilat run (pid {pid})"))
+            client::stop()
+                .await
+                .map(|id| eprintln!("stop sent to session {id}"))
                 .map(|()| 0),
         ),
         Command::InstallShortcut { binding } => finish(
@@ -461,6 +412,7 @@ fn finish(what: &str, result: Result<i32, String>) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kilat_core::Proposal;
 
     #[test]
     fn step_lines_name_the_outcome() {

@@ -18,6 +18,8 @@ use axum::response::sse::{Event as Sse, KeepAlive};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+#[cfg(test)]
+use kilat_core::Action;
 use kilat_core::{Budget, Confirmer, Event, Halt, OpenAiConfig, Proposal};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -381,52 +383,61 @@ pub async fn serve(path: &Path, launcher: impl Launch) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::body::{to_bytes, Body};
-    use axum::http::Request;
-    use kilat_core::Action;
-    use tower::ServiceExt;
+/// Scripted run: takes a step, asks about a risky action, then finishes. Honours stop at either wait.
+pub(crate) struct Scripted;
 
-    /// Scripted run: takes a step, asks about a risky action, then finishes. Honours stop at either wait.
-    struct Scripted;
-
-    impl Launch for Scripted {
-        fn launch(&self, req: RunRequest, s: Arc<Session>) -> Job {
-            Box::pin(async move {
-                s.record(&Event::Captured {
-                    step: 1,
-                    jpeg: vec![],
-                });
-                let proposal = Proposal {
-                    intent: req.task.clone(),
-                    risk: kilat_core::Risk::Destructive,
-                    action: Action::Done {
-                        summary: "ok".into(),
-                    },
-                };
-                s.record(&Event::Confirming {
-                    step: 1,
-                    intent: req.task,
-                    risk: proposal.risk,
-                    reason: "test".into(),
-                });
-                let ask = Ask(s.clone());
-                let allowed = tokio::select! {
-                    a = ask.confirm(&proposal, "test") => a,
-                    () = s.stop_signal().notified() => {
-                        s.record(&Event::Halted { step: 1, halt: Halt::Stopped });
-                        return;
-                    }
-                };
-                s.record(&Event::Answered { step: 1, allowed });
+#[cfg(test)]
+impl Launch for Scripted {
+    fn launch(&self, req: RunRequest, s: Arc<Session>) -> Job {
+        Box::pin(async move {
+            s.record(&Event::Captured {
+                step: 1,
+                jpeg: vec![],
+            });
+            if req.task == "plain" {
                 s.record(&Event::Halted {
                     step: 1,
                     halt: Halt::Done("ok".into()),
                 });
-            })
-        }
+                return;
+            }
+            let proposal = Proposal {
+                intent: req.task.clone(),
+                risk: kilat_core::Risk::Destructive,
+                action: Action::Done {
+                    summary: "ok".into(),
+                },
+            };
+            s.record(&Event::Confirming {
+                step: 1,
+                intent: req.task,
+                risk: proposal.risk,
+                action: proposal.action.clone(),
+                reason: "test".into(),
+            });
+            let ask = Ask(s.clone());
+            let allowed = tokio::select! {
+                a = ask.confirm(&proposal, "test") => a,
+                () = s.stop_signal().notified() => {
+                    s.record(&Event::Halted { step: 1, halt: Halt::Stopped });
+                    return;
+                }
+            };
+            s.record(&Event::Answered { step: 1, allowed });
+            s.record(&Event::Halted {
+                step: 1,
+                halt: Halt::Done("ok".into()),
+            });
+        })
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::{to_bytes, Body};
+    use axum::http::Request;
+    use tower::ServiceExt;
 
     async fn call(
         app: &Router,

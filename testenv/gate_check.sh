@@ -34,6 +34,12 @@ wait $runpid; rc=$?
 ms=$(( ($(date +%s%N) - t0) / 1000000 ))
 [[ $rc -eq 2 && $ms -lt 1000 ]] && echo "stop: exit 2 in ${ms} ms" || { echo "FAIL: stop rc=$rc after ${ms} ms"; fail=1; }
 kilat stop 2>/dev/null && { echo "FAIL: stop with nothing running succeeded"; fail=1; } || echo "stop with no run: refused"
+# Closing the client mid-run leaves the session running in the daemon, and `kilat stop` still ends it.
+kilat run --base-url http://127.0.0.1:8099/v1 --model fake --no-tools "slow: type \"y\"" 2>/dev/null &
+runpid=$!
+sleep 4
+kill -9 $runpid; wait $runpid 2>/dev/null
+kilat stop 2>/tmp/err.txt && grep -q "stop sent" /tmp/err.txt && echo "client killed: session kept, then stopped" || { echo "FAIL: session not kept after the client died"; fail=1; }
 # Shortcut install writes the right GNOME settings (a throwaway keyfile backend, not the session's dconf).
 GSETTINGS_BACKEND=keyfile kilat install-shortcut 2>/dev/null
 cmd=$(GSETTINGS_BACKEND=keyfile gsettings get org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/kilat-stop/ command)

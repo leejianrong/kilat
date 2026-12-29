@@ -58,7 +58,7 @@ It prints each step, saves a JSONL trace and every screenshot it saw under `~/.l
 when it runs out of steps (`--max-steps`, default 30) or time (`--max-time`, default 300 s). `--no-tools` is for models
 without tool calling. Run `kilat install-shortcut` once to bind Ctrl+Alt+K to `kilat stop` in GNOME; that changes your desktop settings, and I have not yet checked a real key press fires it. `make testenv-run` runs the same command in the container against a scripted fake model.
 
-`kilat daemon` serves the same loop over a local API on a Unix socket, one session at a time (`docs/api.md`); it is what the UI and `kilat run` will be clients of. `make testenv-daemon` runs it in the container.
+`kilat run`, `kilat eval` and `kilat stop` are clients of a background daemon (`kilat daemon`, `docs/api.md`): the first run starts it if none is running (its log is `~/.local/state/kilat/daemon.log`), it serves one session at a time over a Unix socket, and a run keeps going if you close its terminal, so `kilat stop` still reaches it. The daemon reads `KILAT_API_KEY` from the environment it was started in, so if you change the key, stop the daemon (`pkill -f 'kilat daemon'`) and run again. `make testenv-daemon` exercises the API in the container.
 
 `kilat report` turns the newest session (or one you name) into a single HTML page with every screenshot, intent and action, written next to the trace and printed; it contains the screenshots, so treat it like them.
 
