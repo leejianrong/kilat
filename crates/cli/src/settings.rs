@@ -39,12 +39,17 @@ impl Stored {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(path.parent().unwrap_or(path)).map_err(|e| e.to_string())?;
         let json = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
         std::fs::write(path, json).map_err(|e| format!("{}: {e}", path.display()))?;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| e.to_string())
+        // On Windows the file sits in the user's own profile folder, which other users cannot read.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     pub fn validate(&self) -> Result<(), String> {

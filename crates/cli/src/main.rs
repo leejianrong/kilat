@@ -14,6 +14,7 @@ mod daemon;
 mod eval;
 mod report;
 mod settings;
+mod transport;
 use daemon::{Limits, RunRequest};
 use kilat_core::{
     Action, Computer, Confirmer, Event, Halt, InputAction, MouseButton, OpenAiProvider,
@@ -135,12 +136,18 @@ impl ModelArgs {
     }
 }
 
-pub(crate) fn state_dir() -> PathBuf {
-    std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+/// Kilat's folder under the XDG variable, else (Windows) the given profile variable, else `~/<home_sub>`.
+fn user_dir(xdg: &str, windows: &str, home_sub: &str) -> PathBuf {
+    let var = |k: &str| std::env::var_os(k).map(PathBuf::from);
+    var(xdg)
+        .or_else(|| if cfg!(windows) { var(windows) } else { None })
+        .or_else(|| var("HOME").map(|h| h.join(home_sub)))
         .unwrap_or_else(|| PathBuf::from("."))
         .join("kilat")
+}
+
+pub(crate) fn state_dir() -> PathBuf {
+    user_dir("XDG_STATE_HOME", "LOCALAPPDATA", ".local/state")
 }
 
 fn describe(e: &Event) -> String {
@@ -301,11 +308,7 @@ async fn serve() -> Result<(), String> {
 }
 
 pub(crate) fn config_dir() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("kilat")
+    user_dir("XDG_CONFIG_HOME", "APPDATA", ".config")
 }
 
 #[cfg(target_os = "linux")]

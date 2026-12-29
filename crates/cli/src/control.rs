@@ -12,15 +12,23 @@ const SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys";
 const KEY_PATH: &str =
     "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/kilat-stop/";
 
-/// Fires when this process gets SIGTERM (from `kilat stop`) or SIGINT (Ctrl-C).
+/// Fires when this process gets SIGTERM (from `kilat stop`) or SIGINT (Ctrl-C); on Windows, Ctrl-C only.
 pub fn stop_signal() -> Result<Arc<Notify>, String> {
-    use tokio::signal::unix::{signal, SignalKind};
     let stop = Arc::new(Notify::new());
-    let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
-    let mut int = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
     let fire = stop.clone();
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
+        let mut int = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
+        tokio::spawn(async move {
+            tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
+            fire.notify_one();
+        });
+    }
+    #[cfg(windows)]
     tokio::spawn(async move {
-        tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
+        let _ = tokio::signal::ctrl_c().await;
         fire.notify_one();
     });
     Ok(stop)
