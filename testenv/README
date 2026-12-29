@@ -11,13 +11,9 @@ First run shows the portal consent dialog inside the session. Look with shot.py,
 turn on "Allow Remote Interaction", then press Share. The dialog layout settles after a second or two; screenshot first.
 The restore token then makes later runs silent for the life of the container.
 
-KVM desktop VM (`vm.sh`, `make vm-up` / `make vm-down`)
-  A full Ubuntu 24.04 desktop (GNOME Wayland, autologin as `kilat`) with Firefox, Files, Calculator and Text Editor,
-  for tests that need real apps or another desktop (KIL-16, X11 in V5). Boots with KVM, no display of its own, SSH on
-  127.0.0.1:2222. `vm.sh ssh [cmd]` runs a command in the guest, `vm.sh shot FILE.png` takes a screenshot of the
-  guest screen, `vm.sh reset` deletes the disk to re-provision. State is in ~/.local/share/kilat-vm (a 580 MB base
-  image plus a 30 GB sparse overlay). Needs /dev/kvm access (group `kvm`) and qemu-system-x86, xorriso, python3.
-  The guest has no portal approval helper yet: the container scripts are the way to drive the ScreenCast dialog.
+KVM desktop VM (`vm.sh`, `make vm-up` / `vm-snapshot` / `vm-down`)
+  A full Ubuntu 24.04 desktop for tests that need real apps or another desktop. How to set it up, the snapshot
+  workflow, scoring and recording runs, and the gotchas: docs/vm-testing.md.
 
 App eval suite on the VM (`make vm-eval`, `suite-apps.json`)
   Four tasks (Calculator 17x23, Files new folder, Settings dark style, Firefox opens a local URL). Each has a
