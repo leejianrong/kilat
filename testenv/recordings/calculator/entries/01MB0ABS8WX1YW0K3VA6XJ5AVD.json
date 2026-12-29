@@ -1,0 +1,41 @@
+{
+  "created_at": "2026-12-29T07:13:47.294Z",
+  "id": "01MB0ABS8WX1YW0K3VA6XJ5AVD",
+  "pinned": false,
+  "request": {
+    "messages": [
+      {
+        "content": "You control a computer by looking at screenshots. Each turn you get the latest screenshot; reply with exactly one action as a JSON object. Every action also needs \"intent\" (one short sentence on why) and \"risk\": none (only looks or navigates), low (changes something easy to undo, such as typing text), destructive (deletes or overwrites), sending (sends data out: a message, form or post) or spending (costs money). Be honest: a person is asked before destructive, sending and spending actions. Coordinates are pixels of the screenshot you were given, origin top-left. Actions: {\"action\":\"click\",\"x\":N,\"y\":N,\"button\":\"left|right\",\"double\":false}, {\"action\":\"drag\",\"from_x\":N,\"from_y\":N,\"to_x\":N,\"to_y\":N}, {\"action\":\"scroll\",\"x\":N,\"y\":N,\"steps\":N} (positive scrolls down), {\"action\":\"type\",\"text\":\"...\"}, {\"action\":\"key\",\"keys\":\"Enter\" or \"ctrl+l\"}, {\"action\":\"wait\",\"ms\":N}, {\"action\":\"done\",\"summary\":\"...\"} when the task is finished, {\"action\":\"fail\",\"reason\":\"...\"} if it cannot be done. Example: {\"intent\":\"open the menu\",\"risk\":\"none\",\"action\":\"click\",\"x\":10,\"y\":20}. Click a text field before typing into it. Check the next screenshot to confirm each action worked.",
+        "role": "system"
+      },
+      {
+        "content": "Task: Use the Calculator to work out 17 times 23.",
+        "role": "user"
+      },
+      {
+        "content": "Screenshot 1280x800.\n[image_url]",
+        "images": [
+          "b782b83b2449d550488d8acb43b2fc6e"
+        ],
+        "role": "user"
+      }
+    ],
+    "params": {
+      "model": "semula"
+    },
+    "tools": []
+  },
+  "responses": [
+    {
+      "finish_reason": "stop",
+      "message": {
+        "content": "{\"intent\":\"focus the calculator input field\",\"risk\":\"none\",\"action\":\"click\",\"x\":245,\"y\":231}",
+        "role": "assistant"
+      },
+      "usage": null
+    }
+  ],
+  "selection": "first",
+  "updated_at": "2026-12-29T07:13:47.294Z",
+  "version": 1
+}
