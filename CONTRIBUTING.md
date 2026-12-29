@@ -21,3 +21,10 @@ tauri-cli --version "^2" --locked`. Then `cd app && cargo build` (about 2 minute
 Do not open it on a desktop you are working on to test it. Run it on a private Xvfb and look with `kilat probe`:
 `Xvfb :98 -screen 0 1280x800x24 &`, then `DISPLAY=:98 GDK_BACKEND=x11 app/target/debug/kilat-app &` and
 `DISPLAY=:98 XDG_SESSION_TYPE=x11 kilat probe --out /tmp/app.jpg`.
+
+## Releases
+
+`make package` builds `dist/kilat-VERSION-linux-ARCH.tar.gz` with its checksum (`scripts/package`, `scripts/install.sh`).
+The `release` workflow does the same on a `v*` tag and creates a draft GitHub release; publishing it is a person's call.
+Check a tarball in a clean `ubuntu:24.04` container (`install.sh` should say libpipewire is missing, then pass once
+`libpipewire-0.3-0t64` is installed) and in the VM (`vm.sh ssh`, then `kilat probe`).
