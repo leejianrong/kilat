@@ -20,6 +20,19 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+  # The Linux-only backends are cfg-gated, so this proves the rest still builds on Windows. The cli cannot build there
+  # yet: the daemon and its client use Unix sockets (card KIL-48). macOS is not here: GitHub's macOS runners queue for
+  # 15 minutes or more; the M2 Mac mini is meant to be a self-hosted runner (KIL-42).
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy -p kilat-core --all-targets --locked -- -D warnings
+      - run: cargo test -p kilat-core --locked
   deny:
     runs-on: ubuntu-24.04
     steps:
