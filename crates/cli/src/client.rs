@@ -1,0 +1,259 @@
+// Copyright 2026 Kilat contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The CLI as a client of the daemon (ADR-0002): start a session, print its events, answer confirmations, stop.
+//! Requests are HTTP/1.0 over the Unix socket, so replies are not chunked and the stream just ends.
+
+use std::process::Stdio;
+use std::time::Duration;
+
+use kilat_core::{Event, Halt};
+use serde_json::Value;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::UnixStream;
+
+use crate::daemon::{socket_path, RunRequest};
+
+/// Sends one request and returns the status and a reader positioned at the body.
+async fn open(
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+) -> Result<(u16, BufReader<UnixStream>), String> {
+    let sock = socket_path();
+    let stream = UnixStream::connect(&sock)
+        .await
+        .map_err(|e| format!("cannot reach the daemon at {}: {e}", sock.display()))?;
+    let body = body.map(Value::to_string).unwrap_or_default();
+    let head = format!(
+        "{method} {path} HTTP/1.0\r\nHost: kilat\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let mut reader = BufReader::new(stream);
+    reader
+        .write_all(head.as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut line = String::new();
+    reader
+        .read_line(&mut line)
+        .await
+        .map_err(|e| e.to_string())?;
+    let code = line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .ok_or("the daemon sent no status")?;
+    loop {
+        line.clear();
+        if reader
+            .read_line(&mut line)
+            .await
+            .map_err(|e| e.to_string())?
+            == 0
+            || line == "\r\n"
+        {
+            return Ok((code, reader));
+        }
+    }
+}
+
+/// One request, whole reply. A JSON body comes back parsed; anything else as `Null`.
+async fn call(method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), String> {
+    let (code, mut reader) = open(method, path, body).await?;
+    let mut bytes = Vec::new();
+    reader
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok((code, serde_json::from_slice(&bytes).unwrap_or(Value::Null)))
+}
+
+/// Connects to the daemon, starting one in the background if none answers. Its log is in the state directory.
+async fn ensure_daemon() -> Result<(), String> {
+    if UnixStream::connect(socket_path()).await.is_ok() {
+        return Ok(());
+    }
+    use std::os::unix::process::CommandExt;
+    let dir = crate::state_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("daemon.log"))
+        .map_err(|e| e.to_string())?;
+    std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+        .arg("daemon")
+        .stdin(Stdio::null())
+        .stdout(log.try_clone().map_err(|e| e.to_string())?)
+        .stderr(log)
+        .process_group(0) // a Ctrl-C in this terminal must not take the daemon with it
+        .spawn()
+        .map_err(|e| format!("could not start the daemon: {e}"))?;
+    eprintln!(
+        "started the daemon (log: {})",
+        dir.join("daemon.log").display()
+    );
+    for _ in 0..100 {
+        if UnixStream::connect(socket_path()).await.is_ok() {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Err("the daemon did not start in 10 seconds; see its log".into())
+}
+
+/// Asks on the terminal and sends the answer. Anything but y or yes, including end of input, is a no.
+async fn ask(id: String, intent: String, action: String, reason: String) {
+    eprintln!("\nAllow this? {intent} ({reason})\n  {action}\n[y/N] ");
+    let mut line = String::new();
+    let read = BufReader::new(tokio::io::stdin())
+        .read_line(&mut line)
+        .await;
+    let allowed = read.is_ok() && matches!(line.trim().to_lowercase().as_str(), "y" | "yes");
+    // A 409 means the daemon already treated the silence as a no.
+    let _ = call(
+        "POST",
+        &format!("/v1/sessions/{id}/confirm"),
+        Some(&serde_json::json!({ "allowed": allowed })),
+    )
+    .await;
+}
+
+/// Runs one task through the daemon: prints each step, asks about held actions, and returns how it ended.
+/// Ctrl-C and SIGTERM stop the session (the daemon keeps running).
+pub async fn run_session(
+    req: &RunRequest,
+    stop: &tokio::sync::Notify,
+) -> Result<(Halt, u32), String> {
+    ensure_daemon().await?;
+    let (code, body) = call(
+        "POST",
+        "/v1/sessions",
+        Some(&serde_json::to_value(req).map_err(|e| e.to_string())?),
+    )
+    .await?;
+    let id = match (code, body["id"].as_str()) {
+        (201, Some(id)) => id.to_owned(),
+        (409, _) => {
+            let active = body["active"].as_str().unwrap_or("?");
+            return Err(format!(
+                "another kilat run is active (session {active}); `kilat stop` ends it"
+            ));
+        }
+        _ => {
+            return Err(body["error"]
+                .as_str()
+                .unwrap_or("the daemon refused the task")
+                .to_owned())
+        }
+    };
+    eprintln!(
+        "session {id}; trace: {}/sessions/{id}/trace.jsonl",
+        crate::state_dir().display()
+    );
+    let (_, mut events) = open("GET", &format!("/v1/sessions/{id}/events"), None).await?;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let read = tokio::select! {
+            r = events.read_line(&mut line) => r.map_err(|e| e.to_string())?,
+            () = stop.notified() => {
+                let _ = call("POST", &format!("/v1/sessions/{id}/stop"), None).await;
+                continue;
+            }
+        };
+        if read == 0 {
+            return Err("the daemon closed the event stream before the run ended".into());
+        }
+        let Some(data) = line.strip_prefix("data: ") else {
+            continue;
+        };
+        let Ok(event) = serde_json::from_str::<Event>(data) else {
+            continue;
+        };
+        crate::print_event(&event);
+        match event {
+            Event::Confirming {
+                intent,
+                action,
+                reason,
+                ..
+            } => {
+                let action = serde_json::to_string(&action).unwrap_or_default();
+                tokio::spawn(ask(id.clone(), intent, action, reason));
+            }
+            Event::Halted { step, halt } => return Ok((halt, step)),
+            _ => {}
+        }
+    }
+}
+
+/// `kilat stop`: ends the active session. Never goes through the model.
+pub async fn stop() -> Result<String, String> {
+    let none = || "no kilat run is active".to_owned();
+    let (_, status) = call("GET", "/v1/status", None).await.map_err(|_| none())?;
+    let id = status["active"].as_str().ok_or_else(none)?.to_owned();
+    let (code, body) = call("POST", &format!("/v1/sessions/{id}/stop"), None).await?;
+    match code {
+        202 => Ok(id),
+        _ => Err(body["error"]
+            .as_str()
+            .unwrap_or("the daemon refused to stop it")
+            .to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::daemon::{serve, Scripted};
+
+    #[tokio::test]
+    async fn runs_a_session_refuses_a_second_and_stops_the_first() {
+        let dir = std::env::temp_dir().join(format!("kilat-client-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("XDG_RUNTIME_DIR", &dir);
+        let server = tokio::spawn(async { serve(&socket_path(), Scripted).await });
+        while UnixStream::connect(socket_path()).await.is_err() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let req = |task: &str| RunRequest {
+            task: task.into(),
+            base_url: "http://m/v1".into(),
+            model: "m".into(),
+            no_tools: false,
+            limits: Default::default(),
+        };
+        let never = tokio::sync::Notify::new();
+
+        let (halt, steps) = run_session(&req("plain"), &never).await.unwrap();
+        assert_eq!((halt, steps), (Halt::Done("ok".into()), 1));
+
+        // A session started by someone else is active: the client says so, and `stop` ends it.
+        let (code, body) = call(
+            "POST",
+            "/v1/sessions",
+            Some(&serde_json::to_value(req("hold")).unwrap()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(code, 201);
+        let err = run_session(&req("second"), &never).await.unwrap_err();
+        assert!(
+            err.contains("another kilat run is active")
+                && err.contains(body["id"].as_str().unwrap()),
+            "{err}"
+        );
+        assert_eq!(stop().await.unwrap(), body["id"].as_str().unwrap());
+        for _ in 0..100 {
+            if stop().await.is_err() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(stop().await.unwrap_err(), "no kilat run is active");
+        server.abort();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

@@ -1,9 +1,8 @@
 // Copyright 2026 Kilat contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! One run at a time, `kilat stop`, and the GNOME shortcut that calls it (ADR-0006).
+//! Ctrl-C and SIGTERM as a stop request, and the GNOME shortcut that runs `kilat stop` (ADR-0006).
 
-use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
 
@@ -12,49 +11,6 @@ use tokio::sync::Notify;
 const SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys";
 const KEY_PATH: &str =
     "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/kilat-stop/";
-
-fn pid_file() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(crate::state_dir)
-        .join("kilat-run.pid")
-}
-
-fn is_kilat(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c.trim() == "kilat")
-}
-
-fn running_pid() -> Option<u32> {
-    let pid: u32 = std::fs::read_to_string(pid_file())
-        .ok()?
-        .trim()
-        .parse()
-        .ok()?;
-    is_kilat(pid).then_some(pid)
-}
-
-/// Held while a run is active; removes the pid file when dropped.
-pub struct Lock;
-
-impl Lock {
-    pub fn acquire() -> Result<Lock, String> {
-        if let Some(pid) = running_pid() {
-            return Err(format!(
-                "another kilat run is active (pid {pid}); `kilat stop` ends it"
-            ));
-        }
-        let path = pid_file();
-        std::fs::create_dir_all(path.parent().unwrap_or(&path)).map_err(|e| e.to_string())?;
-        std::fs::write(&path, std::process::id().to_string()).map_err(|e| e.to_string())?;
-        Ok(Lock)
-    }
-}
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(pid_file());
-    }
-}
 
 /// Fires when this process gets SIGTERM (from `kilat stop`) or SIGINT (Ctrl-C).
 pub fn stop_signal() -> Result<Arc<Notify>, String> {
@@ -68,20 +24,6 @@ pub fn stop_signal() -> Result<Arc<Notify>, String> {
         fire.notify_one();
     });
     Ok(stop)
-}
-
-/// `kilat stop`: asks the active run to halt. Returns the pid it signalled.
-pub fn stop() -> Result<u32, String> {
-    let pid = running_pid().ok_or("no kilat run is active")?;
-    let ok = Command::new("kill")
-        .args(["-TERM", &pid.to_string()])
-        .status()
-        .is_ok_and(|s| s.success());
-    if ok {
-        Ok(pid)
-    } else {
-        Err(format!("could not signal pid {pid}"))
-    }
 }
 
 /// Adds `path` to a GVariant string list as printed by gsettings (`@as []` or `['/a/', '/b/']`).
@@ -152,14 +94,5 @@ mod tests {
             "['/a/', '/b/', '/k/']"
         );
         assert_eq!(add_binding("['/a/', '/k/']", "/k/"), "['/a/', '/k/']");
-    }
-
-    #[test]
-    fn a_pid_that_is_not_kilat_is_not_a_run() {
-        assert!(
-            !is_kilat(std::process::id()),
-            "the test binary is not named kilat"
-        );
-        assert!(!is_kilat(u32::MAX));
     }
 }

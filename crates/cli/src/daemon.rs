@@ -18,6 +18,8 @@ use axum::response::sse::{Event as Sse, KeepAlive};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+#[cfg(test)]
+use kilat_core::Action;
 use kilat_core::{Budget, Confirmer, Event, Halt, OpenAiConfig, Proposal};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -179,6 +181,11 @@ pub fn router(launcher: impl Launch) -> Router {
         .with_state(app)
 }
 
+/// The id is the start time in ms, bumped past the newest so two quick starts never share one.
+fn next_id(newest: Option<u128>, ms: u128) -> u128 {
+    newest.map_or(ms, |n| ms.max(n + 1))
+}
+
 fn error(code: StatusCode, msg: &str) -> Response {
     (code, Json(json!({ "error": msg }))).into_response()
 }
@@ -211,20 +218,20 @@ async fn start(State(app): State<Shared>, Json(req): Json<RunRequest>) -> Respon
             let body = json!({ "error": "a session is already running", "active": s.id });
             return (StatusCode::CONFLICT, Json(body)).into_response();
         }
+        let mut all = app.sessions.lock().unwrap();
         let ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
-        let s = Session::new(ms.to_string(), req.task.clone());
+        let newest = all.iter().filter_map(|s| s.id.parse::<u128>().ok()).max();
+        let id = next_id(newest, ms);
+        let s = Session::new(id.to_string(), req.task.clone());
         *active = Some(s.clone());
-        s
-    };
-    {
-        let mut all = app.sessions.lock().unwrap();
-        all.push(session.clone());
+        all.push(s.clone());
         if all.len() > KEEP_SESSIONS {
             all.remove(0);
         }
-    }
+        s
+    };
     let job = app.launcher.launch(req, session.clone());
     let watcher = session.clone();
     tokio::spawn(async move {
@@ -381,52 +388,61 @@ pub async fn serve(path: &Path, launcher: impl Launch) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::body::{to_bytes, Body};
-    use axum::http::Request;
-    use kilat_core::Action;
-    use tower::ServiceExt;
+/// Scripted run: takes a step, asks about a risky action, then finishes. Honours stop at either wait.
+pub(crate) struct Scripted;
 
-    /// Scripted run: takes a step, asks about a risky action, then finishes. Honours stop at either wait.
-    struct Scripted;
-
-    impl Launch for Scripted {
-        fn launch(&self, req: RunRequest, s: Arc<Session>) -> Job {
-            Box::pin(async move {
-                s.record(&Event::Captured {
-                    step: 1,
-                    jpeg: vec![],
-                });
-                let proposal = Proposal {
-                    intent: req.task.clone(),
-                    risk: kilat_core::Risk::Destructive,
-                    action: Action::Done {
-                        summary: "ok".into(),
-                    },
-                };
-                s.record(&Event::Confirming {
-                    step: 1,
-                    intent: req.task,
-                    risk: proposal.risk,
-                    reason: "test".into(),
-                });
-                let ask = Ask(s.clone());
-                let allowed = tokio::select! {
-                    a = ask.confirm(&proposal, "test") => a,
-                    () = s.stop_signal().notified() => {
-                        s.record(&Event::Halted { step: 1, halt: Halt::Stopped });
-                        return;
-                    }
-                };
-                s.record(&Event::Answered { step: 1, allowed });
+#[cfg(test)]
+impl Launch for Scripted {
+    fn launch(&self, req: RunRequest, s: Arc<Session>) -> Job {
+        Box::pin(async move {
+            s.record(&Event::Captured {
+                step: 1,
+                jpeg: vec![],
+            });
+            if req.task == "plain" {
                 s.record(&Event::Halted {
                     step: 1,
                     halt: Halt::Done("ok".into()),
                 });
-            })
-        }
+                return;
+            }
+            let proposal = Proposal {
+                intent: req.task.clone(),
+                risk: kilat_core::Risk::Destructive,
+                action: Action::Done {
+                    summary: "ok".into(),
+                },
+            };
+            s.record(&Event::Confirming {
+                step: 1,
+                intent: req.task,
+                risk: proposal.risk,
+                action: proposal.action.clone(),
+                reason: "test".into(),
+            });
+            let ask = Ask(s.clone());
+            let allowed = tokio::select! {
+                a = ask.confirm(&proposal, "test") => a,
+                () = s.stop_signal().notified() => {
+                    s.record(&Event::Halted { step: 1, halt: Halt::Stopped });
+                    return;
+                }
+            };
+            s.record(&Event::Answered { step: 1, allowed });
+            s.record(&Event::Halted {
+                step: 1,
+                halt: Halt::Done("ok".into()),
+            });
+        })
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::{to_bytes, Body};
+    use axum::http::Request;
+    use tower::ServiceExt;
 
     async fn call(
         app: &Router,
@@ -577,6 +593,14 @@ mod tests {
             call(&app, "GET", "/v1/sessions/nope/steps/1", None).await.0,
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[test]
+    fn session_ids_never_repeat_even_within_a_millisecond() {
+        assert_eq!(next_id(None, 7), 7);
+        assert_eq!(next_id(Some(5), 7), 7);
+        assert_eq!(next_id(Some(7), 7), 8, "same millisecond as the newest");
+        assert_eq!(next_id(Some(9), 7), 10, "clock behind the newest");
     }
 
     #[tokio::test]
