@@ -8,7 +8,7 @@ use crate::settings;
 use std::process::Stdio;
 use std::time::Duration;
 
-use kilat_core::{Event, Halt};
+use kilat_core::{Event, Halt, Usage};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
@@ -199,7 +199,7 @@ pub async fn settings_acknowledge() -> Result<(), String> {
 pub async fn run_session(
     req: &RunRequest,
     stop: &tokio::sync::Notify,
-) -> Result<(Halt, u32), String> {
+) -> Result<(Halt, u32, Usage), String> {
     ensure_daemon().await?;
     let payload = serde_json::to_value(req).map_err(|e| e.to_string())?;
     let (mut code, mut body) = call("POST", "/v1/sessions", Some(&payload)).await?;
@@ -257,7 +257,11 @@ pub async fn run_session(
                 let action = serde_json::to_string(&action).unwrap_or_default();
                 tokio::spawn(ask(id.clone(), intent, action, reason));
             }
-            Event::Halted { step, halt } => return Ok((halt, step)),
+            Event::Halted { step, halt } => {
+                let (_, session) = call("GET", &format!("/v1/sessions/{id}"), None).await?;
+                let usage = serde_json::from_value(session["usage"].clone()).unwrap_or_default();
+                return Ok((halt, step, usage));
+            }
             _ => {}
         }
     }
@@ -303,8 +307,9 @@ mod tests {
         };
         let never = tokio::sync::Notify::new();
 
-        let (halt, steps) = run_session(&req("plain"), &never).await.unwrap();
+        let (halt, steps, usage) = run_session(&req("plain"), &never).await.unwrap();
         assert_eq!((halt, steps), (Halt::Done("ok".into()), 1));
+        assert_eq!((usage.requests, usage.prompt_tokens), (1, 100));
 
         // A session started by someone else is active: the client says so, and `stop` ends it.
         let (code, body) = call(

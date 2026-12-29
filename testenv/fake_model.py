@@ -45,7 +45,8 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(action)
 
     def reply(self, obj):
-        reply = json.dumps({"choices": [{"message": {"content": json.dumps(obj)}}]}).encode()
+        usage = {"prompt_tokens": 1000, "completion_tokens": 10}  # fixed, so checks can total it
+        reply = json.dumps({"choices": [{"message": {"content": json.dumps(obj)}}], "usage": usage}).encode()
         self.send_response(200)
         self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(reply)))

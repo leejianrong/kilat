@@ -21,7 +21,7 @@ mod settings;
 mod transport;
 use daemon::{Limits, RunRequest};
 use kilat_core::{
-    Action, Computer, Confirmer, Event, Halt, InputAction, MouseButton, OpenAiProvider,
+    Action, Computer, Confirmer, Event, Halt, InputAction, MouseButton, OpenAiProvider, UsageMeter,
 };
 
 #[derive(Parser)]
@@ -188,10 +188,13 @@ async fn run_task<C: Computer, F: Confirmer>(
     id: &str,
     confirmer: &F,
     stop: &tokio::sync::Notify,
+    meter: &UsageMeter,
     mut on_event: impl FnMut(&Event),
 ) -> Result<kilat_core::Outcome, String> {
     let cfg = req.config();
-    let provider = OpenAiProvider::new(cfg.clone()).map_err(|e| e.to_string())?;
+    let provider = OpenAiProvider::new(cfg.clone())
+        .map_err(|e| e.to_string())?
+        .with_meter(meter.clone());
     let dir = state_dir().join("sessions").join(id);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join("trace.jsonl");
@@ -200,7 +203,7 @@ async fn run_task<C: Computer, F: Confirmer>(
     writeln!(trace, "{header}").map_err(|e| e.to_string())?;
     eprintln!("trace: {}", path.display());
 
-    Ok(kilat_core::run(
+    let outcome = kilat_core::run(
         pc,
         &provider,
         confirmer,
@@ -217,7 +220,11 @@ async fn run_task<C: Computer, F: Confirmer>(
             on_event(e);
         },
     )
-    .await)
+    .await;
+    // After the final event, so the usage a client reads for this session matches the trace.
+    let usage = serde_json::json!({"kind": "usage", "usage": meter.snapshot()});
+    let _ = writeln!(trace, "{usage}");
+    Ok(outcome)
 }
 
 /// Terminal observer: one line per step on stderr.
@@ -229,7 +236,7 @@ pub(crate) fn print_event(e: &Event) {
 
 async fn run(task: String, args: ModelArgs) -> Result<i32, String> {
     let stop = control::stop_signal()?;
-    let (halt, _) = client::run_session(&args.request(&task), &stop).await?;
+    let (halt, ..) = client::run_session(&args.request(&task), &stop).await?;
     if let Halt::Done(summary) = &halt {
         println!("{summary}");
     }
@@ -243,7 +250,7 @@ async fn eval(suite: PathBuf, target: f64, args: ModelArgs) -> Result<i32, Strin
     for t in &tasks {
         eprintln!("== {}", t.id);
         eval::shell(t.setup.as_deref().unwrap_or("true"))?;
-        let (halt, steps) = client::run_session(&args.request(&t.task), &stop).await?;
+        let (halt, steps, usage) = client::run_session(&args.request(&t.task), &stop).await?;
         if halt == Halt::Stopped {
             eprintln!("stopped: the remaining tasks were not run");
             return Ok(halt.exit_code());
@@ -255,6 +262,7 @@ async fn eval(suite: PathBuf, target: f64, args: ModelArgs) -> Result<i32, Strin
             passed,
             halt,
             steps,
+            usage,
         });
     }
     print!(
@@ -283,8 +291,10 @@ impl daemon::Launch for Real {
                 Err(e) => return fail(e),
             };
             let ask = daemon::Ask(s.clone());
-            if let Err(e) =
-                run_task(&mut pc, &req, &s.id, &ask, s.stop_signal(), |e| s.record(e)).await
+            if let Err(e) = run_task(&mut pc, &req, &s.id, &ask, s.stop_signal(), &s.meter, |e| {
+                s.record(e)
+            })
+            .await
             {
                 fail(e);
             }

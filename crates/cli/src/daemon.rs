@@ -5,6 +5,7 @@
 //! The CLI and the UI are clients of this API. Nothing listens on a network port.
 
 use crate::transport;
+use kilat_core::UsageMeter;
 use std::convert::Infallible;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -121,6 +122,7 @@ pub struct Session {
     ended: AtomicBool,
     stop: Notify,
     pending: Mutex<Option<oneshot::Sender<bool>>>,
+    pub meter: UsageMeter,
 }
 
 impl Session {
@@ -133,6 +135,7 @@ impl Session {
             ended: AtomicBool::new(false),
             stop: Notify::new(),
             pending: Mutex::new(None),
+            meter: UsageMeter::default(),
         })
     }
 
@@ -429,7 +432,7 @@ async fn show(State(app): State<Shared>, UrlPath(id): UrlPath<String>) -> Respon
         .map(|e| e["halt"].clone());
     let body = json!({
         "id": s.id, "task": s.task, "state": if s.ended() { "ended" } else { "running" },
-        "events": log.len(), "halt": halt,
+        "events": log.len(), "halt": halt, "usage": s.meter.snapshot(),
     });
     Json(body).into_response()
 }
@@ -555,6 +558,8 @@ impl Launch for Scripted {
                 jpeg: vec![],
             });
             if req.task == "plain" {
+                s.meter
+                    .add(&json!({"usage": {"prompt_tokens": 100, "completion_tokens": 5}}));
                 s.record(&Event::Halted {
                     step: 1,
                     halt: Halt::Done("ok".into()),

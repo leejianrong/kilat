@@ -3,9 +3,11 @@
 
 //! The model behind the loop: any OpenAI-compatible chat endpoint with image input (ADR-0005).
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::action::Proposal;
@@ -69,6 +71,48 @@ pub enum Verdict {
     Confirm(String),
 }
 
+/// Tokens the endpoint reported for a run. A reply with no `usage` block counts in `unreported`, never as zero.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usage {
+    pub requests: u32,
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub unreported: u32,
+}
+
+impl std::ops::AddAssign for Usage {
+    fn add_assign(&mut self, o: Usage) {
+        self.requests += o.requests;
+        self.prompt_tokens += o.prompt_tokens;
+        self.completion_tokens += o.completion_tokens;
+        self.unreported += o.unreported;
+    }
+}
+
+/// A shared running total, so a session can show usage while its run is still going.
+#[derive(Clone, Default)]
+pub struct UsageMeter(Arc<Mutex<Usage>>);
+
+impl UsageMeter {
+    /// Counts one successful reply from the `usage` block of a chat completion.
+    pub fn add(&self, reply: &Value) {
+        let tokens = |k: &str| reply["usage"][k].as_u64();
+        let mut u = self.0.lock().unwrap();
+        u.requests += 1;
+        match (tokens("prompt_tokens"), tokens("completion_tokens")) {
+            (Some(p), Some(c)) => {
+                u.prompt_tokens += p;
+                u.completion_tokens += c;
+            }
+            _ => u.unreported += 1,
+        }
+    }
+
+    pub fn snapshot(&self) -> Usage {
+        *self.0.lock().unwrap()
+    }
+}
+
 #[allow(async_fn_in_trait)]
 pub trait Provider {
     async fn decide(&self, messages: &[Message]) -> Result<Proposal, ProviderError>;
@@ -103,6 +147,7 @@ impl std::fmt::Debug for OpenAiConfig {
 pub struct OpenAiProvider {
     cfg: OpenAiConfig,
     http: reqwest::Client,
+    meter: UsageMeter,
 }
 
 impl OpenAiProvider {
@@ -111,7 +156,17 @@ impl OpenAiProvider {
             .timeout(cfg.timeout)
             .build()
             .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
-        Ok(Self { cfg, http })
+        Ok(Self {
+            cfg,
+            http,
+            meter: UsageMeter::default(),
+        })
+    }
+
+    /// Reports each reply's token usage to `meter`.
+    pub fn with_meter(mut self, meter: UsageMeter) -> Self {
+        self.meter = meter;
+        self
     }
 
     fn request_body(&self, system: &str, messages: &[Message], with_tool: bool) -> Value {
@@ -146,8 +201,10 @@ impl OpenAiProvider {
             .await
             .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
         if status.is_success() {
-            serde_json::from_str(&text)
-                .map_err(|e| ProviderError::BadReply(format!("not JSON ({e}): {text}")))
+            let reply: Value = serde_json::from_str(&text)
+                .map_err(|e| ProviderError::BadReply(format!("not JSON ({e}): {text}")))?;
+            self.meter.add(&reply);
+            Ok(reply)
         } else if status.as_u16() == 429 || status.is_server_error() {
             Err(ProviderError::Unavailable(format!("HTTP {status}: {text}")))
         } else {
@@ -302,6 +359,23 @@ fn first_json_object(text: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn meter_sums_usage_and_flags_replies_without_it() {
+        let m = UsageMeter::default();
+        m.add(&json!({"usage": {"prompt_tokens": 100, "completion_tokens": 7}}));
+        m.add(&json!({"usage": {"prompt_tokens": 50, "completion_tokens": 3}}));
+        m.add(&json!({"choices": []}));
+        assert_eq!(
+            m.snapshot(),
+            Usage {
+                requests: 3,
+                prompt_tokens: 150,
+                completion_tokens: 10,
+                unreported: 1
+            }
+        );
+    }
+
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
