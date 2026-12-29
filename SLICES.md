@@ -121,6 +121,8 @@ labelled like send, delete, or pay.
 
 ## V4: Command bar UI
 
+**Status:** built (KIL-E4). The Tauri shell lives in `app/` and is a client of the daemon; the calculator-in-the-VM demo and a settings screen are not done (settings are `kilat settings`).
+
 **Delivers:** R0 (UI), R3 (stop button), R5 (keys)
 
 **Build plan**
@@ -154,6 +156,8 @@ labelled like send, delete, or pay.
 
 ## V5: X11 backend
 
+**Status:** built (KIL-E5). `make testenv-x11` and `vm.sh xorg` run it; the app suite scores baseline 0/4 and oracle 4/4 on Xorg like Wayland. Drag, HiDPI and multi-monitor are unchecked (KIL-52).
+
 **Delivers:** R1 (Linux X11)
 
 **Build plan**
@@ -181,6 +185,8 @@ labelled like send, delete, or pay.
 - Key name to keysym mapping for the action vocabulary.
 
 ## V6: Windows 11 backend
+
+**Status:** in progress (KIL-E6). The daemon transport is a named pipe and CI builds and tests the whole workspace on Windows (KIL-48, KIL-35); no capture or input yet. Order: test machine (KIL-36), cua-driver spike (KIL-37), capture (KIL-38), input (KIL-39), suite (KIL-40), installer (KIL-41).
 
 **Delivers:** R1 (Windows)
 
@@ -211,6 +217,8 @@ labelled like send, delete, or pay.
 
 ## V7: macOS backend
 
+**Status:** planned (KIL-E7), after Windows. The M2 Mac mini is the test machine (KIL-42), reached over SSH and Screen Sharing; GitHub macOS runners were too slow to queue, so there is no macOS CI job yet.
+
 **Delivers:** R1 (macOS)
 
 **Build plan**
@@ -238,9 +246,19 @@ labelled like send, delete, or pay.
 
 - Key combo mapping for command-key chords.
 
+## V8: Real models and release
+
+**Delivers:** R2 (any vision model) proven, and an installable Linux build. Board epic KIL-E8.
+
+1. Score the app suite with a real hosted and a real local vision model, with measured token cost (KIL-49).
+2. X11-only builds without PipeWire (KIL-50, done); Linux release artifacts and a tested quick start (KIL-51).
+3. Linux input hardening and housekeeping (KIL-52, KIL-53).
+
+**Demo:** a results table for two real models on the four-app suite, and a clean Ubuntu VM that installs from the release artifact.
+
 ## Later (not scheduled, shape only)
 
-**P1: Perception layer.** `Perceiver` implementation that returns text: accessibility tree (AT-SPI, UI Automation, AX)
+**P1: Perception layer** (planning spike KIL-54, epic KIL-E9). `Perceiver` implementation that returns text: accessibility tree (AT-SPI, UI Automation, AX)
 plus OCR plus a UI-element detector, with stable element IDs per observation and actions that reference IDs.
 Demo: a text-only model completes the calculator task. Needs licence review of detector models first.
 
@@ -248,4 +266,4 @@ Demo: a text-only model completes the calculator task. Needs licence review of d
 
 **P3: Voice.** Push-to-talk with local whisper.cpp feeding the same task entry. (Q6)
 
-**H1: Hosted prototype.** A `Computer` backend for a cloud desktop, plus accounts and billing scoped in a separate plan. (Q27)
+**H1: Hosted prototype** (planning spike KIL-55). A `Computer` backend for a cloud desktop, plus accounts and billing scoped in a separate plan. (Q27)
