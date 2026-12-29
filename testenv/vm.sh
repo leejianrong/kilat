@@ -1,6 +1,6 @@
 #!/bin/bash
 # Full Ubuntu 24.04 desktop (GNOME Wayland) in a KVM guest, for tests that need a real session, real apps, or another
-# desktop. Never touches the host desktop. Usage: vm.sh up [cold]|snapshot|down|run CMD|sh CMD|stage|ssh [cmd...]|shot FILE.png|click X Y|reset
+# desktop. Never touches the host desktop. Usage: vm.sh up [cold]|snapshot|down|run CMD|sh CMD|xorg|stage|ssh [cmd...]|shot FILE.png|click X Y|reset
 # State lives in $KILAT_VM_DIR (default ~/.local/share/kilat-vm); the guest listens on 127.0.0.1:2222 only.
 set -euo pipefail
 D=${KILAT_VM_DIR:-$HOME/.local/share/kilat-vm}
@@ -49,6 +49,7 @@ stage() { # copy the host's kilat build and the helper scripts into the guest, a
     "$ROOT/target/debug/kilat" "$ROOT"/testenv/{vm_setup.sh,atspi.py,press.py,suite-apps.json} kilat@127.0.0.1:/tmp/
   "${SSH[@]}" 'chmod +x /tmp/kilat /tmp/*.sh /tmp/*.py; cat > /tmp/env.sh' <<'EOT'
 export XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WAYLAND_DISPLAY=wayland-0 XDG_STATE_HOME=/tmp/state
+if grep -q '^WaylandEnable=false' /etc/gdm3/custom.conf; then unset WAYLAND_DISPLAY; export DISPLAY=:0 XDG_SESSION_TYPE=x11 XAUTHORITY=/run/user/1000/gdm/Xauthority; fi
 EOT
 }
 
@@ -102,6 +103,13 @@ down) # with a snapshot the next `up` reverts to it anyway, so just stop; withou
     for _ in $(seq 1 30); do running || exit 0; sleep 1; done
   fi
   qmp quit >/dev/null ;;
+xorg) # switch the guest to the "Ubuntu on Xorg" session (GDM auto-login restarts); `up` reverts to the Wayland snapshot
+  "${SSH[@]}" 'sudo sed -i "s/^WaylandEnable=.*/WaylandEnable=false/" /etc/gdm3/custom.conf && sudo systemctl restart gdm' 2>/dev/null || true
+  for _ in $(seq 1 30); do
+    "${SSH[@]}" 'pgrep -x Xorg >/dev/null && test -S /tmp/.X11-unix/X0' 2>/dev/null && { stage; echo "guest is on Xorg: $0 sh CMD"; exit 0; }
+    sleep 3
+  done
+  echo "guest did not reach an Xorg session" >&2; exit 1 ;;
 stage) stage ;;
 run) shift; stage && exec "${SSH[@]}" ". /tmp/env.sh; $*" ;; # stage, then run a shell command in the guest session
 sh) shift; exec "${SSH[@]}" ". /tmp/env.sh; $*" ;; # the same without re-staging
@@ -115,5 +123,5 @@ click) # left click at guest pixel X Y, sent as hardware input from outside the 
     qmp input-send-event "{\"events\":[{\"type\":\"btn\",\"data\":{\"button\":\"left\",\"down\":$down}}]}" >/dev/null; sleep 0.15
   done ;;
 reset) running && { echo "run 'down' first" >&2; exit 1; }; rm -rf "$D/disk.qcow2" "$D/seed.iso" "$D/seed" "$D/has-snapshot" ;;
-*) echo "usage: $0 up [cold]|snapshot|down|run CMD|sh CMD|stage|ssh [cmd...]|shot FILE.png|click X Y|reset" >&2; exit 2 ;;
+*) echo "usage: $0 up [cold]|snapshot|down|run CMD|sh CMD|xorg|stage|ssh [cmd...]|shot FILE.png|click X Y|reset" >&2; exit 2 ;;
 esac

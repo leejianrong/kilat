@@ -11,6 +11,10 @@ First run shows the portal consent dialog inside the session. Look with shot.py,
 turn on "Allow Remote Interaction", then press Share. The dialog layout settles after a second or two; screenshot first.
 The restore token then makes later runs silent for the life of the container.
 
+X11 container (`make testenv-x11`, `Containerfile.x11`)
+  Xvfb plus openbox, no portals: kilat picks the X11 backend, types into the sink 5 times and once through the daemon.
+  The VM equivalent is `vm.sh xorg` (docs/vm-testing.md).
+
 KVM desktop VM (`vm.sh`, `make vm-up` / `vm-snapshot` / `vm-down`)
   A full Ubuntu 24.04 desktop for tests that need real apps or another desktop. How to set it up, the snapshot
   workflow, scoring and recording runs, and the gotchas: docs/vm-testing.md.
