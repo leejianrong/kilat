@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Kilat",
+  "version": "0.0.1",
+  "identifier": "dev.kilat.app",
+  "build": { "frontendDist": "./ui" },
+  "app": {
+    "windows": [{ "title": "Kilat", "width": 520, "height": 720 }],
+    "security": { "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'" }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+}
