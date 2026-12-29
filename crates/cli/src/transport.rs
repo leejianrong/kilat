@@ -142,3 +142,6 @@ mod windows {
     /// A pipe disappears with its last handle, so there is nothing to remove.
     pub fn cleanup(_: &Path) {}
 }
+
+#[cfg(windows)]
+compile_error!("deliberate Windows-only break, KIL-53 check");
