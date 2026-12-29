@@ -4,6 +4,7 @@
 //! The local daemon (ADR-0002): the agent loop behind one `/v1` API on a Unix socket, with one active session.
 //! The CLI and the UI are clients of this API. Nothing listens on a network port.
 
+use crate::transport;
 use std::convert::Infallible;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -520,34 +521,24 @@ pub fn socket_path() -> PathBuf {
         .join("kilat.sock")
 }
 
-/// Listens on `path` (mode 0600) until SIGTERM or Ctrl-C. Refuses to start if another daemon answers there.
+/// Listens on `path` (this user only) until SIGTERM or Ctrl-C. Refuses to start if another daemon answers there.
 pub async fn serve(path: &Path, launcher: impl Launch, env: Env) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    use tokio::net::{UnixListener, UnixStream};
-    use tokio::signal::unix::{signal, SignalKind};
-
-    if path.exists() {
-        if UnixStream::connect(path).await.is_ok() {
-            return Err(format!(
-                "a daemon is already listening on {}",
-                path.display()
-            ));
-        }
-        let _ = std::fs::remove_file(path);
+    if transport::connect(path).await.is_ok() {
+        return Err(format!(
+            "a daemon is already listening on {}",
+            path.display()
+        ));
     }
+    transport::cleanup(path);
     std::fs::create_dir_all(path.parent().unwrap_or(path)).map_err(|e| e.to_string())?;
-    let listener = UnixListener::bind(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-        .map_err(|e| e.to_string())?;
-    let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
-    let mut int = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
+    let listener = transport::listen(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let quit = crate::control::stop_signal()?;
     eprintln!("kilat daemon listening on {}", path.display());
     let served = tokio::select! {
         r = axum::serve(listener, router(launcher, env)) => r.map_err(|e| e.to_string()),
-        _ = term.recv() => Ok(()),
-        _ = int.recv() => Ok(()),
+        () = quit.notified() => Ok(()),
     };
-    let _ = std::fs::remove_file(path);
+    transport::cleanup(path);
     served
 }
 
@@ -885,13 +876,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn serves_over_a_unix_socket_and_refuses_a_second_daemon() {
+    async fn serves_over_the_local_endpoint_and_refuses_a_second_daemon() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let path = std::env::temp_dir().join(format!("kilat-test-{}.sock", std::process::id()));
         let p = path.clone();
         let server = tokio::spawn(async move { serve(&p, Scripted, Env::for_test(true)).await });
         let mut stream = loop {
-            if let Ok(s) = tokio::net::UnixStream::connect(&path).await {
+            if let Ok(s) = transport::connect(&path).await {
                 break s;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;

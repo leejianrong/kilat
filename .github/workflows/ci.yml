@@ -22,8 +22,8 @@ jobs:
       - run: cargo test --workspace --locked
         env:
           KILAT_REQUIRE_XVFB: "1"
-  # The Linux-only backends are cfg-gated, so this proves the rest still builds on Windows. The cli cannot build there
-  # yet: the daemon and its client use Unix sockets (card KIL-48). macOS is not here: GitHub's macOS runners queue for
+  # The Linux-only backends are cfg-gated, so this proves the rest, the daemon's named-pipe transport included, builds and
+  # tests on Windows. macOS is not here: GitHub's macOS runners queue for
   # 15 minutes or more; the M2 Mac mini is meant to be a self-hosted runner (KIL-42).
   windows:
     runs-on: windows-latest
@@ -33,8 +33,8 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy -p kilat-core --all-targets --locked -- -D warnings
-      - run: cargo test -p kilat-core --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
   deny:
     runs-on: ubuntu-24.04
     steps:

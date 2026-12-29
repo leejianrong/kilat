@@ -11,18 +11,18 @@ use std::time::Duration;
 use kilat_core::{Event, Halt};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
 
 use crate::daemon::{socket_path, RunRequest};
+use crate::transport::{self, Stream};
 
 /// Sends one request and returns the status and a reader positioned at the body.
 async fn open(
     method: &str,
     path: &str,
     body: Option<&Value>,
-) -> Result<(u16, BufReader<UnixStream>), String> {
+) -> Result<(u16, BufReader<Stream>), String> {
     let sock = socket_path();
-    let stream = UnixStream::connect(&sock)
+    let stream = transport::connect(&sock)
         .await
         .map_err(|e| format!("cannot reach the daemon at {}: {e}", sock.display()))?;
     let body = body.map(Value::to_string).unwrap_or_default();
@@ -72,10 +72,9 @@ async fn call(method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Va
 
 /// Connects to the daemon, starting one in the background if none answers. Its log is in the state directory.
 async fn ensure_daemon() -> Result<(), String> {
-    if UnixStream::connect(socket_path()).await.is_ok() {
+    if transport::connect(&socket_path()).await.is_ok() {
         return Ok(());
     }
-    use std::os::unix::process::CommandExt;
     let dir = crate::state_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let log = std::fs::OpenOptions::new()
@@ -83,12 +82,19 @@ async fn ensure_daemon() -> Result<(), String> {
         .append(true)
         .open(dir.join("daemon.log"))
         .map_err(|e| e.to_string())?;
-    std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+    let mut daemon =
+        std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+    daemon
         .arg("daemon")
         .stdin(Stdio::null())
         .stdout(log.try_clone().map_err(|e| e.to_string())?)
-        .stderr(log)
-        .process_group(0) // a Ctrl-C in this terminal must not take the daemon with it
+        .stderr(log);
+    // A Ctrl-C in this terminal must not take the daemon with it.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut daemon, 0);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut daemon, 0x0000_0208); // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    daemon
         .spawn()
         .map_err(|e| format!("could not start the daemon: {e}"))?;
     eprintln!(
@@ -96,7 +102,7 @@ async fn ensure_daemon() -> Result<(), String> {
         dir.join("daemon.log").display()
     );
     for _ in 0..100 {
-        if UnixStream::connect(socket_path()).await.is_ok() {
+        if transport::connect(&socket_path()).await.is_ok() {
             return Ok(());
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -284,7 +290,7 @@ mod tests {
         std::env::set_var("XDG_RUNTIME_DIR", &dir);
         let server =
             tokio::spawn(async { serve(&socket_path(), Scripted, Env::for_test(true)).await });
-        while UnixStream::connect(socket_path()).await.is_err() {
+        while transport::connect(&socket_path()).await.is_err() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         let req = |task: &str| RunRequest {
