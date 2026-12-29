@@ -1,6 +1,6 @@
 #!/bin/bash
 # Full Ubuntu 24.04 desktop (GNOME Wayland) in a KVM guest, for tests that need a real session, real apps, or another
-# desktop. Never touches the host desktop. Usage: vm.sh up [cold]|snapshot|down|ssh [cmd...]|shot FILE.png|click X Y|reset
+# desktop. Never touches the host desktop. Usage: vm.sh up [cold]|snapshot|down|run CMD|sh CMD|stage|ssh [cmd...]|shot FILE.png|click X Y|reset
 # State lives in $KILAT_VM_DIR (default ~/.local/share/kilat-vm); the guest listens on 127.0.0.1:2222 only.
 set -euo pipefail
 D=${KILAT_VM_DIR:-$HOME/.local/share/kilat-vm}
@@ -43,6 +43,15 @@ EOT
   qemu-img create -q -f qcow2 -F qcow2 -b "$D/noble.img" "$D/disk.qcow2" 30G
 }
 
+stage() { # copy the host's kilat build and the helper scripts into the guest, and write the session environment
+  [ -x "$ROOT/target/debug/kilat" ] || { echo "build kilat first (make build)" >&2; return 1; }
+  scp -q -i "$D/id_ed25519" -P 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+    "$ROOT/target/debug/kilat" "$ROOT"/testenv/{vm_setup.sh,atspi.py,press.py,suite-apps.json} kilat@127.0.0.1:/tmp/
+  "${SSH[@]}" 'chmod +x /tmp/kilat /tmp/*.sh /tmp/*.py; cat > /tmp/env.sh' <<'EOT'
+export XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WAYLAND_DISPLAY=wayland-0 XDG_STATE_HOME=/tmp/state
+EOT
+}
+
 qmp() { python3 - "$D/qmp.sock" "$@" <<'EOT'
 import socket, json, sys
 s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); f = s.makefile("rw"); f.readline()
@@ -76,13 +85,10 @@ up) # `up cold` ignores the snapshot and boots from the disk
 snapshot) # save the running, logged-in guest (RAM and disk) so `up` resumes in seconds with the same clean state.
   # The lock screen is switched off first: the guest has no password, and a locked session blocks input and capture.
   running || { echo "run 'up' first" >&2; exit 1; }
-  "${SSH[@]}" 'cat > /tmp/env.sh; . /tmp/env.sh; gsettings set org.gnome.desktop.interface toolkit-accessibility true; gsettings set org.gnome.desktop.session idle-delay 0; gsettings set org.gnome.desktop.screensaver lock-enabled false; gsettings set org.gnome.desktop.screensaver idle-activation-enabled false; test -f ~/.config/kilat/portal-token' <<'EOT' || approve=1
-export XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WAYLAND_DISPLAY=wayland-0 XDG_STATE_HOME=/tmp/state
-EOT
+  stage
+  "${SSH[@]}" '. /tmp/env.sh; gsettings set org.gnome.desktop.interface toolkit-accessibility true; gsettings set org.gnome.desktop.session idle-delay 0; gsettings set org.gnome.desktop.screensaver lock-enabled false; gsettings set org.gnome.desktop.screensaver idle-activation-enabled false; test -f ~/.config/kilat/portal-token' || approve=1
   if [ -n "${approve:-}" ]; then # one-time screen-sharing consent, saved as a token in the snapshot
-    [ -x "$ROOT/target/debug/kilat" ] || { echo "build kilat first (make build)" >&2; exit 1; }
-    scp -q -i "$D/id_ed25519" -P 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "$ROOT/target/debug/kilat" kilat@127.0.0.1:/tmp/kilat
-    "${SSH[@]}" '. /tmp/env.sh; chmod +x /tmp/kilat; (setsid -f /tmp/kilat probe --out /tmp/c0.jpg >/tmp/probe.log 2>&1 </dev/null); sleep 6'
+    "${SSH[@]}" '. /tmp/env.sh; (setsid -f /tmp/kilat probe --out /tmp/c0.jpg >/tmp/probe.log 2>&1 </dev/null); sleep 6'
     "$0" click 923 323; sleep 1; "$0" click 960 189; sleep 4
     "${SSH[@]}" 'test -f ~/.config/kilat/portal-token' || { echo "portal approval failed (see $0 shot)" >&2; exit 1; }
   fi
@@ -96,6 +102,9 @@ down) # with a snapshot the next `up` reverts to it anyway, so just stop; withou
     for _ in $(seq 1 30); do running || exit 0; sleep 1; done
   fi
   qmp quit >/dev/null ;;
+stage) stage ;;
+run) shift; stage && exec "${SSH[@]}" ". /tmp/env.sh; $*" ;; # stage, then run a shell command in the guest session
+sh) shift; exec "${SSH[@]}" ". /tmp/env.sh; $*" ;; # the same without re-staging
 ssh) shift; exec "${SSH[@]}" "$@" ;;
 shot) # QMP screendump; the host never sees the guest through its own display
   qmp screendump "{\"filename\":\"$(realpath -m "${2:?usage: vm.sh shot FILE.png}")\",\"format\":\"png\"}" >/dev/null ;;
@@ -106,5 +115,5 @@ click) # left click at guest pixel X Y, sent as hardware input from outside the 
     qmp input-send-event "{\"events\":[{\"type\":\"btn\",\"data\":{\"button\":\"left\",\"down\":$down}}]}" >/dev/null; sleep 0.15
   done ;;
 reset) running && { echo "run 'down' first" >&2; exit 1; }; rm -rf "$D/disk.qcow2" "$D/seed.iso" "$D/seed" "$D/has-snapshot" ;;
-*) echo "usage: $0 up [cold]|snapshot|down|ssh [cmd...]|shot FILE.png|click X Y|reset" >&2; exit 2 ;;
+*) echo "usage: $0 up [cold]|snapshot|down|run CMD|sh CMD|stage|ssh [cmd...]|shot FILE.png|click X Y|reset" >&2; exit 2 ;;
 esac

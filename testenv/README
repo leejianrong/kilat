@@ -32,3 +32,7 @@ Recorded run (`recordings/calculator`)
     vm.sh ssh '. /tmp/env.sh; /tmp/vm_setup.sh calc; KILAT_BASE_URL=http://10.0.2.2:8082/v1 KILAT_MODEL=semula /tmp/kilat run --no-tools "Use the Calculator to work out 17 times 23."'
   To record again, run semula with SEMULA_MODE=record and answer each parked call (`semula pending`, `semula show ID
   --save-images DIR`, `semula answer ID --text JSON`); the verifier calls want {"verdict":"allow"}.
+
+`vm.sh run CMD` copies the host's current kilat build and the helper scripts into the guest, then runs CMD in the guest
+session (env already set); `vm.sh sh CMD` does the same without copying again; `vm.sh stage` only copies. The guest
+reverts to the snapshot on every `up`, so staging is always needed after a restore.

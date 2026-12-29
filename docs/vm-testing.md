@@ -33,7 +33,8 @@ make vm-down        # stops it; the next vm-up starts from the snapshot again
 Each `up` reverts the disk and memory to the snapshot, so a run never inherits state from the last one: files you copied
 into the guest, apps you opened and anything you changed are gone. The scripts copy what they need in every time.
 
-Handy: `testenv/vm.sh ssh [cmd]` (run in the guest; start with `. /tmp/env.sh` for the session environment),
+Handy: `testenv/vm.sh run CMD` (copy the current kilat build and helpers into the guest, then run CMD in the guest
+session; `sh CMD` skips the copy, `ssh [cmd]` is a bare shell),
 `vm.sh shot FILE.png` (screenshot of the guest screen), `vm.sh click X Y` (hardware click from outside the guest).
 `vm.sh up cold` boots from the disk and ignores the snapshot; `vm.sh reset` deletes everything but the base image.
 
@@ -42,10 +43,10 @@ Handy: `testenv/vm.sh ssh [cmd]` (run in the guest; start with `. /tmp/env.sh` f
 `make vm-eval` proves the checks can fail and pass; it does not score a model. To score one, point `kilat eval` at it:
 
 ```bash
-testenv/vm.sh ssh '. /tmp/env.sh; KILAT_BASE_URL=... KILAT_MODEL=... /tmp/kilat eval /tmp/suite-apps.json'
+testenv/vm.sh run 'KILAT_BASE_URL=... KILAT_MODEL=... /tmp/kilat eval /tmp/suite-apps.json'
 ```
 
-(`make vm-eval` leaves `/tmp/kilat` and `/tmp/suite-apps.json` in the guest until the next `down`.) A hosted model
+A hosted model
 is reached over the guest's NAT. A model on the host is at `http://10.0.2.2:PORT/v1`.
 
 To record a run with [semula](https://github.com/leejianrong/semula) as the model (0.9.0 or later, which can show
