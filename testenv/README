@@ -27,3 +27,12 @@ App eval suite on the VM (`make vm-eval`, `suite-apps.json`)
   suite with a fake model that cannot do the tasks (must score 0/4) and applies each `solve` (checks must pass).
   So it proves the checks can go red and green, not that any model can do the tasks. Score a model for real with
   `vm.sh ssh '. /tmp/env.sh; /tmp/kilat eval /tmp/suite-apps.json --base-url ... --model ...'`.
+
+Recorded run (`recordings/calculator`)
+  A semula export of one real Calculator run in the VM (4 steps, 2 verifier calls; entries hold text only, no images).
+  Replay it with a semula built from main (0.9.0 or later has the image work) in replay mode, no answerer needed:
+    SEMULA_MODE=replay SEMULA_PORT=8082 SEMULA_DATA_DIR=$(mktemp -d) semula serve &
+    SEMULA_URL=http://127.0.0.1:8082 semula import testenv/recordings/calculator
+    vm.sh ssh '. /tmp/env.sh; /tmp/vm_setup.sh calc; KILAT_BASE_URL=http://10.0.2.2:8082/v1 KILAT_MODEL=semula /tmp/kilat run --no-tools "Use the Calculator to work out 17 times 23."'
+  To record again, run semula with SEMULA_MODE=record and answer each parked call (`semula pending`, `semula show ID
+  --save-images DIR`, `semula answer ID --text JSON`); the verifier calls want {"verdict":"allow"}.
