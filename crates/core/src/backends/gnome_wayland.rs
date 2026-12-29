@@ -3,7 +3,6 @@
 
 //! GNOME Wayland backend: XDG ScreenCast + RemoteDesktop portals, frames over PipeWire (ADR-0003).
 
-use std::io::Cursor;
 use std::os::fd::OwnedFd;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -13,11 +12,10 @@ use ashpd::desktop::remote_desktop::{
 };
 use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType};
 use ashpd::desktop::{PersistMode, Session};
-use image::codecs::jpeg::JpegEncoder;
-use image::ExtendedColorType;
 use pipewire as pw;
 use pw::{properties::properties, spa};
 
+use super::pixels::{encode, PixFmt, RawFrame};
 use crate::computer::{Computer, ComputerError, Frame, InputAction, MouseButton};
 use crate::keys::keysym_for;
 
@@ -34,20 +32,6 @@ const KEY_GAP: Duration = Duration::from_millis(12);
 const KEYBOARD_SETTLE: Duration = Duration::from_millis(100);
 // VoidSymbol: types nothing, but absorbs the key GNOME drops first in every fresh session.
 const KEYSYM_WARMUP: i32 = 0xff_ffff;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PixFmt {
-    Bgrx,
-    Rgbx,
-}
-
-pub(super) struct RawFrame {
-    pub(super) width: u32,
-    pub(super) height: u32,
-    pub(super) stride: usize,
-    pub(super) fmt: PixFmt,
-    pub(super) data: Vec<u8>,
-}
 
 #[derive(Default)]
 struct Shared {
@@ -312,35 +296,6 @@ impl Computer for GnomeWayland {
     }
 }
 
-pub(super) fn encode(raw: &RawFrame, logical: Option<(u32, u32)>) -> Result<Frame, ComputerError> {
-    let (w, h) = (raw.width as usize, raw.height as usize);
-    let mut rgb = Vec::with_capacity(w * h * 3);
-    for row in 0..h {
-        let line = raw
-            .data
-            .get(row * raw.stride..row * raw.stride + w * 4)
-            .ok_or_else(|| ComputerError::Backend("short frame buffer".into()))?;
-        for px in line.as_chunks::<4>().0 {
-            match raw.fmt {
-                PixFmt::Bgrx => rgb.extend_from_slice(&[px[2], px[1], px[0]]),
-                PixFmt::Rgbx => rgb.extend_from_slice(&[px[0], px[1], px[2]]),
-            }
-        }
-    }
-    let mut jpeg = Vec::new();
-    JpegEncoder::new_with_quality(Cursor::new(&mut jpeg), 80)
-        .encode(&rgb, raw.width, raw.height, ExtendedColorType::Rgb8)
-        .map_err(|e| ComputerError::Backend(e.to_string()))?;
-    let (screen_width, screen_height) = logical.unwrap_or((raw.width, raw.height));
-    Ok(Frame {
-        jpeg,
-        width: raw.width,
-        height: raw.height,
-        screen_width,
-        screen_height,
-    })
-}
-
 struct StreamState {
     fmt: spa::param::video::VideoInfoRaw,
     shared: SharedPair,
@@ -479,23 +434,4 @@ fn run_pipewire(fd: OwnedFd, node_id: u32, shared: &SharedPair) -> Result<(), pw
     )?;
     mainloop.run();
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn encodes_bgrx_to_jpeg_with_logical_size() {
-        let raw = RawFrame {
-            width: 2,
-            height: 2,
-            stride: 8,
-            fmt: PixFmt::Bgrx,
-            data: vec![0; 16],
-        };
-        let f = encode(&raw, Some((4, 4))).unwrap();
-        assert_eq!((f.width, f.height, f.screen_width), (2, 2, 4));
-        assert_eq!(&f.jpeg[..2], &[0xff, 0xd8]);
-    }
 }

@@ -1,14 +1,17 @@
 // Copyright 2026 Kilat contributors
 // SPDX-License-Identifier: Apache-2.0
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "wayland"))]
 pub mod gnome_wayland;
+#[cfg(target_os = "linux")]
+mod pixels;
 #[cfg(target_os = "linux")]
 pub mod x11;
 
 /// An opened backend. `Computer` uses async fns in a trait, so it is not object safe; this enum stands in for a box.
 #[cfg(target_os = "linux")]
 pub enum Screen {
+    #[cfg(feature = "wayland")]
     Wayland(gnome_wayland::GnomeWayland),
     X11(Box<x11::X11>),
 }
@@ -17,6 +20,7 @@ pub enum Screen {
 impl crate::computer::Computer for Screen {
     async fn capture(&mut self) -> Result<crate::computer::Frame, crate::computer::ComputerError> {
         match self {
+            #[cfg(feature = "wayland")]
             Screen::Wayland(c) => c.capture().await,
             Screen::X11(c) => c.capture().await,
         }
@@ -27,6 +31,7 @@ impl crate::computer::Computer for Screen {
         a: &crate::computer::InputAction,
     ) -> Result<(), crate::computer::ComputerError> {
         match self {
+            #[cfg(feature = "wayland")]
             Screen::Wayland(c) => c.perform(a).await,
             Screen::X11(c) => c.perform(a).await,
         }

@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "Computer-use agent core: Computer trait, actions, backends"
 
+[features]
+default = ["wayland"]
+# The GNOME Wayland backend (XDG portals and PipeWire). Off, an X11-only build needs no libpipewire.
+wayland = ["dep:ashpd", "dep:pipewire"]
+
 [dependencies]
 base64 = "0.23.1"
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
@@ -21,6 +26,6 @@ tokio = { version = "1", features = ["net", "io-util"] }
 workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-ashpd = { version = "0.14.3", features = ["screencast", "remote_desktop"] }
-pipewire = "0.10.1"
+ashpd = { version = "0.14.3", features = ["screencast", "remote_desktop"], optional = true }
+pipewire = { version = "0.10.1", optional = true }
 x11rb = { version = "0.13", features = ["xtest"] }

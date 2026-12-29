@@ -25,7 +25,7 @@ against a real one. Actions the model marks risky (delete, send, spend) wait for
 
 ## Quick start
 
-Needs Rust, `make`, `podman` and, on Ubuntu, `sudo apt install libpipewire-0.3-dev libclang-dev pkg-config`.
+Needs Rust, `make`, `podman` and, on Ubuntu, `sudo apt install libpipewire-0.3-dev libclang-dev pkg-config`. An X11-only build needs none of that: `cargo build --no-default-features` drops the Wayland backend and its PipeWire dependency.
 
 ```sh
 git clone https://github.com/leejianrong/kilat && cd kilat

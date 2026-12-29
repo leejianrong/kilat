@@ -19,6 +19,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo clippy -p kilat --no-default-features --locked -- -D warnings # the X11-only build, no PipeWire
       - run: cargo test --workspace --locked
         env:
           KILAT_REQUIRE_XVFB: "1"
