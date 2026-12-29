@@ -5,8 +5,12 @@ edition.workspace = true
 license.workspace = true
 description = "Kilat command line"
 
+[features]
+default = ["wayland"]
+wayland = ["kilat-core/wayland"]
+
 [dependencies]
-kilat-core = { path = "../core" }
+kilat-core = { path = "../core", default-features = false }
 serde = { version = "1", features = ["derive"] }
 clap = { version = "4", features = ["derive", "env"] }
 tokio = { version = "1.55.1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "signal", "sync", "net"] }

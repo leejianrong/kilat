@@ -323,14 +323,19 @@ async fn open_computer() -> Result<kilat_core::backends::Screen, String> {
         std::env::consts::OS,
         kilat_core::backends::current_session().as_deref(),
     )? {
+        #[cfg(feature = "wayland")]
         Kind::GnomeWayland => open_wayland().await.map(Screen::Wayland),
+        #[cfg(not(feature = "wayland"))]
+        Kind::GnomeWayland => {
+            Err("this build has no Wayland support; rebuild with the `wayland` feature".into())
+        }
         Kind::X11 => kilat_core::backends::x11::X11::open()
             .map(|c| Screen::X11(Box::new(c)))
             .map_err(|e| e.to_string()),
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "wayland"))]
 async fn open_wayland() -> Result<kilat_core::backends::gnome_wayland::GnomeWayland, String> {
     use kilat_core::backends::gnome_wayland::GnomeWayland;
     use std::os::unix::fs::PermissionsExt;

@@ -12,7 +12,7 @@ use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
-use super::gnome_wayland::{encode, PixFmt, RawFrame};
+use super::pixels::{encode, PixFmt, RawFrame};
 use crate::computer::{Computer, ComputerError, Frame, InputAction, MouseButton};
 use crate::keys::keysym_for;
 
