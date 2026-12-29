@@ -30,3 +30,5 @@ A held action waits for `/confirm`; with no answer within `confirm_timeout` it c
 
 The daemon opens the screen and input for each session and closes them after, so the screen-share indicator is off
 between runs. Sessions are kept in memory (the last 50); the trace and screenshots are on disk as for `kilat run`.
+
+The desktop app (`app/`) is a client of this API like the CLI: its Rust side relays HTTP over the socket and the page does the rest.
