@@ -18,7 +18,7 @@ flowchart LR
   class C done
 ```
 
-**Status: early.** On Ubuntu 24.04 (GNOME on Wayland), `kilat run` lets a vision model drive the screen through the
+**Status: early.** On Ubuntu 24.04 (GNOME on Wayland, or an X11 session), `kilat run` lets a vision model drive the screen through the
 desktop portals, and consent persists between runs. It has been checked against a scripted fake model in a container, not yet
 against a real one. Actions the model marks risky (delete, send, spend) wait for your yes on the terminal, a second model call checks Enter presses and low-risk edits, and no answer counts as no. `kilat stop` (or Ctrl-C) ends a run within a second with exit code 2, and no more than 2 actions start per second. Treat it as unfinished: prompt injection cannot be fully prevented, and an action the model calls harmless is not checked. See
 [`SLICES.md`](SLICES.md) for what comes next.
