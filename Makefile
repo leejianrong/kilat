@@ -18,6 +18,10 @@ check: ## fast gate: fmt, clippy, tests (what pre-push and CI run)
 build: ## debug build
 	cargo build --workspace
 
+package: ## release build and dist/kilat-VERSION-linux-ARCH.tar.gz with its checksum
+	cargo build --release -p kilat
+	scripts/package
+
 deny: ## licence and advisory check (needs cargo-deny)
 	cargo deny check licenses advisories
 
@@ -80,4 +84,4 @@ vm-eval: build ## V2: app eval suite on the VM (Calculator, Files, Settings, Fir
 vm-down: ## shut the VM down
 	testenv/vm.sh down
 
-.PHONY: help check deny hooks build testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-down
+.PHONY: help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-down

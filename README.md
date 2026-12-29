@@ -23,6 +23,17 @@ desktop portals, and consent persists between runs. It has been checked against 
 against a real one. Actions the model marks risky (delete, send, spend) wait for your yes on the terminal, a second model call checks Enter presses and low-risk edits, and no answer counts as no. `kilat stop` (or Ctrl-C) ends a run within a second with exit code 2, and no more than 2 actions start per second. Treat it as unfinished: prompt injection cannot be fully prevented, and an action the model calls harmless is not checked. See
 [`SLICES.md`](SLICES.md) for what comes next.
 
+## Install (Ubuntu 24.04, x86-64)
+
+No release is published yet. Build the tarball yourself (needs the build tools below), then install it for your user, no sudo:
+
+```sh
+make package                                    # dist/kilat-VERSION-linux-x86_64.tar.gz and a .sha256
+tar xzf dist/kilat-*.tar.gz && ./kilat-*/install.sh      # ~/.local/bin/kilat; tells you if libpipewire-0.3-0t64 is missing
+```
+
+Pushing a `v*` tag makes CI build the same tarball and open a draft release for a person to publish.
+
 ## Quick start
 
 Needs Rust, `make`, `podman` and, on Ubuntu, `sudo apt install libpipewire-0.3-dev libclang-dev pkg-config`. An X11-only build needs none of that: `cargo build --no-default-features` drops the Wayland backend and its PipeWire dependency.

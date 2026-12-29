@@ -1,0 +1,16 @@
+#!/bin/bash
+# Packs an already built release binary: dist/kilat-VERSION-linux-ARCH.tar.gz and its .sha256.
+# Usage: scripts/package [path/to/kilat]   (default target/release/kilat; `make package` builds it first)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bin=${1:-target/release/kilat}
+version=$(awk -F'"' '/^version *=/ {print $2; exit}' Cargo.toml)
+name=kilat-$version-linux-$(uname -m)
+rm -rf "dist/$name" && mkdir -p "dist/$name"
+install -m 755 "$bin" "dist/$name/kilat"
+install -m 755 scripts/install.sh "dist/$name/install.sh"
+cp LICENSE NOTICE README.md "dist/$name/"
+tar -C dist -czf "dist/$name.tar.gz" "$name"
+(cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+rm -rf "dist/$name"
+echo "dist/$name.tar.gz"
