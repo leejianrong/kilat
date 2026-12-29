@@ -9,11 +9,12 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 
 mod control;
+mod daemon;
 mod eval;
 mod report;
+use daemon::{Limits, RunRequest};
 use kilat_core::{
-    Action, Budget, Computer, Confirmer, Event, Halt, InputAction, MouseButton, OpenAiConfig,
-    OpenAiProvider, Proposal,
+    Action, Computer, Confirmer, Event, Halt, InputAction, MouseButton, OpenAiProvider, Proposal,
 };
 
 #[derive(Parser)]
@@ -53,6 +54,10 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Serve the local API on a Unix socket (a UI or `kilat run` is a client of it). One active session at a time.
+    ///
+    /// The model's API key comes from KILAT_API_KEY in the daemon's environment, never over the socket.
+    Daemon,
     /// End the active `kilat run` (it exits with code 2). Never goes through the model.
     Stop,
     /// Bind a GNOME keyboard shortcut to `kilat stop`. This changes your desktop settings.
@@ -88,37 +93,18 @@ struct ModelArgs {
     /// The model has no tool calling: ask for the action as JSON text instead.
     #[arg(long)]
     no_tools: bool,
-    /// Steps allowed per task.
-    #[arg(long, default_value_t = 30)]
-    max_steps: u32,
-    /// Seconds allowed per task.
-    #[arg(long, default_value_t = 300)]
-    max_time: u64,
-    /// Seconds to wait for a yes before an action is treated as denied.
-    #[arg(long, default_value_t = 60)]
-    confirm_timeout: u64,
-    /// Most actions started in any one second (0 for no limit).
-    #[arg(long, default_value_t = 2)]
-    max_actions_per_sec: u32,
+    #[command(flatten)]
+    limits: Limits,
 }
 
 impl ModelArgs {
-    fn config(&self) -> OpenAiConfig {
-        OpenAiConfig {
+    fn request(&self, task: &str) -> RunRequest {
+        RunRequest {
+            task: task.to_owned(),
             base_url: self.base_url.clone(),
             model: self.model.clone(),
-            api_key: std::env::var("KILAT_API_KEY").ok(),
-            tool_calls: !self.no_tools,
-            timeout: Duration::from_secs(60),
-        }
-    }
-
-    fn budget(&self) -> Budget {
-        Budget {
-            max_steps: self.max_steps,
-            max_time: Duration::from_secs(self.max_time),
-            confirm_timeout: Duration::from_secs(self.confirm_timeout),
-            max_actions_per_sec: self.max_actions_per_sec,
+            no_tools: self.no_tools,
+            limits: self.limits.clone(),
         }
     }
 }
@@ -177,39 +163,57 @@ impl Confirmer for Terminal {
     }
 }
 
-/// Runs one task and writes its trace. Returns the outcome; the trace path goes to stderr.
-async fn run_task<C: Computer>(
+/// Runs one task and writes its trace and screenshots under `sessions/<id>`. `on_event` sees every event as well.
+async fn run_task<C: Computer, F: Confirmer>(
     pc: &mut C,
-    args: &ModelArgs,
+    req: &RunRequest,
+    id: &str,
+    confirmer: &F,
     stop: &tokio::sync::Notify,
-    task: &str,
+    mut on_event: impl FnMut(&Event),
 ) -> Result<kilat_core::Outcome, String> {
-    let cfg = args.config();
+    let cfg = req.config();
     let provider = OpenAiProvider::new(cfg.clone()).map_err(|e| e.to_string())?;
-    let started = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis());
-    let dir = state_dir().join("sessions").join(started.to_string());
+    let dir = state_dir().join("sessions").join(id);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join("trace.jsonl");
     let mut trace = std::fs::File::create(&path).map_err(|e| e.to_string())?;
-    let header = serde_json::json!({"task": task, "model": cfg.model, "base_url": cfg.base_url, "started_ms": started});
+    let header = serde_json::json!({"task": req.task, "model": cfg.model, "base_url": cfg.base_url, "started_ms": id.parse::<u128>().unwrap_or(0)});
     writeln!(trace, "{header}").map_err(|e| e.to_string())?;
     eprintln!("trace: {}", path.display());
 
-    Ok(
-        kilat_core::run(pc, &provider, &Terminal, stop, task, args.budget(), |e| {
+    Ok(kilat_core::run(
+        pc,
+        &provider,
+        confirmer,
+        stop,
+        &req.task,
+        req.budget(),
+        |e| {
             if let Event::Captured { step, jpeg } = e {
                 let _ = std::fs::write(dir.join(format!("step-{step}.jpg")), jpeg);
-            } else {
-                eprintln!("{}", describe(e));
             }
             if let Ok(line) = serde_json::to_string(e) {
                 let _ = writeln!(trace, "{line}");
             }
-        })
-        .await,
+            on_event(e);
+        },
     )
+    .await)
+}
+
+fn new_session_id() -> String {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis())
+        .to_string()
+}
+
+/// Terminal observer: one line per step on stderr.
+fn print_event(e: &Event) {
+    if !matches!(e, Event::Captured { .. }) {
+        eprintln!("{}", describe(e));
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -217,11 +221,57 @@ async fn run(task: String, args: ModelArgs) -> Result<i32, String> {
     let _lock = control::Lock::acquire()?;
     let stop = control::stop_signal()?;
     let mut pc = open_computer().await?;
-    let outcome = run_task(&mut pc, &args, &stop, &task).await?;
+    let outcome = run_task(
+        &mut pc,
+        &args.request(&task),
+        &new_session_id(),
+        &Terminal,
+        &stop,
+        print_event,
+    )
+    .await?;
     if let Halt::Done(summary) = &outcome.halt {
         println!("{summary}");
     }
     Ok(outcome.halt.exit_code())
+}
+
+/// Opens the computer for each session and closes it after, so the screen-share indicator is off between runs.
+#[cfg(target_os = "linux")]
+struct Real;
+
+#[cfg(target_os = "linux")]
+impl daemon::Launch for Real {
+    fn launch(&self, req: RunRequest, s: std::sync::Arc<daemon::Session>) -> daemon::Job {
+        Box::pin(async move {
+            let fail = |why: String| {
+                s.record(&Event::Halted {
+                    step: 0,
+                    halt: Halt::Failed(why),
+                })
+            };
+            let mut pc = match open_computer().await {
+                Ok(pc) => pc,
+                Err(e) => return fail(e),
+            };
+            let ask = daemon::Ask(s.clone());
+            if let Err(e) =
+                run_task(&mut pc, &req, &s.id, &ask, s.stop_signal(), |e| s.record(e)).await
+            {
+                fail(e);
+            }
+        })
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn serve() -> Result<(), String> {
+    daemon::serve(&daemon::socket_path(), Real).await
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn serve() -> Result<(), String> {
+    Err("no backend for this OS yet".into())
 }
 
 #[cfg(target_os = "linux")]
@@ -234,7 +284,15 @@ async fn eval(suite: PathBuf, target: f64, args: ModelArgs) -> Result<i32, Strin
     for t in &tasks {
         eprintln!("== {}", t.id);
         eval::shell(t.setup.as_deref().unwrap_or("true"))?;
-        let outcome = run_task(&mut pc, &args, &stop, &t.task).await?;
+        let outcome = run_task(
+            &mut pc,
+            &args.request(&t.task),
+            &new_session_id(),
+            &Terminal,
+            &stop,
+            print_event,
+        )
+        .await?;
         if outcome.halt == Halt::Stopped {
             eprintln!("stopped: the remaining tasks were not run");
             return Ok(outcome.halt.exit_code());
@@ -368,6 +426,7 @@ async fn main() -> ExitCode {
                 .map(|p| println!("{}", p.display()))
                 .map(|()| 0),
         ),
+        Command::Daemon => finish("daemon", serve().await.map(|()| 0)),
         Command::Stop => finish(
             "stop",
             control::stop()
