@@ -43,7 +43,7 @@ session; `sh CMD` skips the copy, `ssh [cmd]` is a bare shell),
 `make vm-eval` proves the checks can fail and pass; it does not score a model. To score one, point `kilat eval` at it:
 
 ```bash
-testenv/vm.sh run 'KILAT_BASE_URL=... KILAT_MODEL=... /tmp/kilat eval /tmp/suite-apps.json'
+testenv/vm.sh run '/tmp/kilat settings acknowledge; KILAT_BASE_URL=... KILAT_MODEL=... /tmp/kilat eval /tmp/suite-apps.json'
 ```
 
 A hosted model

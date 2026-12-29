@@ -12,6 +12,7 @@ G 'test -f ~/.config/kilat/portal-token' || { echo "no portal approval in this g
 python3 fake_model.py 8099 >/tmp/vm-fake-model.log 2>&1 & FAKE=$!
 trap 'kill $FAKE 2>/dev/null' EXIT
 sleep 1
+G '/tmp/kilat settings acknowledge'
 echo "== baseline: fake model, expect 0/4"
 G '/tmp/kilat eval /tmp/suite-apps.json --base-url http://10.0.2.2:8099/v1 --model fake --no-tools --max-steps 2 --target 0.0' 2>&1 | tail -8
 echo "== oracle: solve + check, expect 4/4"

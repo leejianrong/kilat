@@ -4,6 +4,7 @@
 //! The CLI as a client of the daemon (ADR-0002): start a session, print its events, answer confirmations, stop.
 //! Requests are HTTP/1.0 over the Unix socket, so replies are not chunked and the stream just ends.
 
+use crate::settings;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -120,6 +121,73 @@ async fn ask(id: String, intent: String, action: String, reason: String) {
     .await;
 }
 
+/// The first-run warning. On a terminal the user can accept it here; anywhere else they must do it on purpose.
+async fn acknowledge_notice(notice: &str) -> Result<(), String> {
+    use std::io::IsTerminal;
+    if !std::io::stdin().is_terminal() {
+        return Err(format!(
+            "{notice}\n\nRun `kilat settings acknowledge` once to accept this."
+        ));
+    }
+    eprintln!("{notice}\n\nContinue? [y/N] ");
+    let mut line = String::new();
+    let _ = BufReader::new(tokio::io::stdin())
+        .read_line(&mut line)
+        .await;
+    if !matches!(line.trim().to_lowercase().as_str(), "y" | "yes") {
+        return Err("not accepted: nothing was started".into());
+    }
+    expect_ok(call("POST", "/v1/settings/acknowledge", None).await?)
+}
+
+fn expect_ok((code, body): (u16, Value)) -> Result<(), String> {
+    if code < 300 {
+        return Ok(());
+    }
+    Err(body["error"]
+        .as_str()
+        .unwrap_or("the daemon refused the change")
+        .to_owned())
+}
+
+/// `kilat settings`: shows the saved settings, never the key.
+pub async fn settings_show() -> Result<String, String> {
+    ensure_daemon().await?;
+    let (_, b) = call("GET", "/v1/settings", None).await?;
+    let text = |k: &str| b[k].as_str().unwrap_or("(not set)").to_owned();
+    Ok(format!(
+        "base URL: {}\nmodel: {}\ntool calls: {}\nAPI key: {}\nprivacy notice accepted: {}",
+        b["base_url"].as_str().unwrap_or(settings::DEFAULT_BASE_URL),
+        text("model"),
+        if b["no_tools"].as_bool() == Some(true) {
+            "off (JSON in text)"
+        } else {
+            "on"
+        },
+        if b["has_key"].as_bool() == Some(true) {
+            "saved in the keyring"
+        } else {
+            "none saved (KILAT_API_KEY is used if set)"
+        },
+        if b["acknowledged"].as_bool() == Some(true) {
+            "yes"
+        } else {
+            "no"
+        },
+    ))
+}
+
+/// Changes saved settings. A `key` of `Some("")` removes the saved key.
+pub async fn settings_set(body: Value) -> Result<(), String> {
+    ensure_daemon().await?;
+    expect_ok(call("PUT", "/v1/settings", Some(&body)).await?)
+}
+
+pub async fn settings_acknowledge() -> Result<(), String> {
+    ensure_daemon().await?;
+    expect_ok(call("POST", "/v1/settings/acknowledge", None).await?)
+}
+
 /// Runs one task through the daemon: prints each step, asks about held actions, and returns how it ended.
 /// Ctrl-C and SIGTERM stop the session (the daemon keeps running).
 pub async fn run_session(
@@ -127,12 +195,12 @@ pub async fn run_session(
     stop: &tokio::sync::Notify,
 ) -> Result<(Halt, u32), String> {
     ensure_daemon().await?;
-    let (code, body) = call(
-        "POST",
-        "/v1/sessions",
-        Some(&serde_json::to_value(req).map_err(|e| e.to_string())?),
-    )
-    .await?;
+    let payload = serde_json::to_value(req).map_err(|e| e.to_string())?;
+    let (mut code, mut body) = call("POST", "/v1/sessions", Some(&payload)).await?;
+    if code == 412 {
+        acknowledge_notice(body["notice"].as_str().unwrap_or(settings::PRIVACY_NOTICE)).await?;
+        (code, body) = call("POST", "/v1/sessions", Some(&payload)).await?;
+    }
     let id = match (code, body["id"].as_str()) {
         (201, Some(id)) => id.to_owned(),
         (409, _) => {
@@ -207,14 +275,15 @@ pub async fn stop() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::daemon::{serve, Scripted};
+    use crate::daemon::{serve, Env, Scripted};
 
     #[tokio::test]
     async fn runs_a_session_refuses_a_second_and_stops_the_first() {
         let dir = std::env::temp_dir().join(format!("kilat-client-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::env::set_var("XDG_RUNTIME_DIR", &dir);
-        let server = tokio::spawn(async { serve(&socket_path(), Scripted).await });
+        let server =
+            tokio::spawn(async { serve(&socket_path(), Scripted, Env::for_test(true)).await });
         while UnixStream::connect(socket_path()).await.is_err() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -224,6 +293,7 @@ mod tests {
             model: "m".into(),
             no_tools: false,
             limits: Default::default(),
+            api_key: None,
         };
         let never = tokio::sync::Notify::new();
 

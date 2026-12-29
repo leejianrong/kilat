@@ -36,3 +36,12 @@ The API is HTTP/1.1 with JSON and server-sent events over the Unix socket, so a 
 (`docs/api.md`). The daemon runs one session at a time and rejects a second start with the active id. The API key stays
 out of the protocol: it comes from the daemon's environment until the keyring lands. The daemon is a subcommand of the
 `kilat` binary for now (`kilat daemon`), which keeps one artifact to ship.
+
+## Refinement (V4 settings)
+
+Settings (endpoint, model, tool-call mode, privacy acknowledgement) live in `~/.config/kilat/settings.json`, mode 0600,
+with nothing secret in it. The API key lives only in the Secret Service keyring and is write-only over the API. The
+daemon looks it up when a session starts and hands it to the provider, whose `Debug` output redacts it. A start is
+refused (412) until the privacy notice is accepted, so a UI cannot skip it. Other OSes get their keyring backends with
+their slices. `secret-service` 6 is used rather than the `keyring` crate because `keyring` 3 pulls `zbus` 4, which
+`cargo deny` rejects for RUSTSEC-2026-0724.

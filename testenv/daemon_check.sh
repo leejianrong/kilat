@@ -8,6 +8,7 @@ export XDG_STATE_HOME=/tmp/state
 /testenv/fake_model.py 8099 >/tmp/model.log 2>&1 &
 kilat daemon >/tmp/daemon.log 2>&1 &
 sleep 4
+kilat settings acknowledge
 /testenv/approve.sh 10 >/tmp/approve.log 2>&1 &   # answers the consent dialog the first session triggers
 python3 - <<'PY'
 import http.client, json, os, socket, sys, time

@@ -10,6 +10,7 @@ sleep 4
 (kilat probe --out /tmp/c0.jpg >/tmp/c0.log 2>&1 &)
 /testenv/approve.sh 12
 sleep 4
+kilat settings acknowledge
 touch /tmp/sink.txt
 kilat run --base-url http://127.0.0.1:8099/v1 --model fake --no-tools --max-steps 6 'type "kilat was here"' >/tmp/out.txt 2>/tmp/err.txt
 rc=$?

@@ -29,6 +29,9 @@ def script_for(task):
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        # Lets a check see which key reached the model (the key itself is never logged elsewhere).
+        with open("/tmp/model-auth.txt", "a") as f:
+            f.write((self.headers.get("authorization") or "none") + "\n")
         last_user = [m for m in body["messages"] if m["role"] == "user"][-1]
         has_image = any(p["type"] == "image_url" for p in last_user["content"])
         if "safety checker" in body["messages"][0]["content"]:
