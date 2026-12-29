@@ -38,6 +38,13 @@ session; `sh CMD` skips the copy, `ssh [cmd]` is a bare shell),
 `vm.sh shot FILE.png` (screenshot of the guest screen), `vm.sh click X Y` (hardware click from outside the guest).
 `vm.sh up cold` boots from the disk and ignores the snapshot; `vm.sh reset` deletes everything but the base image.
 
+## The same guest on Xorg
+
+`testenv/vm.sh xorg` turns off Wayland in GDM and restarts it, so the auto-login lands in "Ubuntu on Xorg", then
+re-stages kilat with `DISPLAY=:0`. Everything else works as before (`vm.sh sh CMD`, `testenv/vm_eval_check.sh`), and
+there is no portal approval step. The next `vm.sh up` restores the Wayland snapshot, so nothing needs undoing.
+The container variant is `make testenv-x11` (Xvfb and openbox, no shell).
+
 ## Scoring a model, or recording a run
 
 `make vm-eval` proves the checks can fail and pass; it does not score a model. To score one, point `kilat eval` at it:

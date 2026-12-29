@@ -35,6 +35,14 @@ testenv-up: build testenv-build ## start the test container (waits for the sessi
 	  -v "$(CURDIR)/testenv:/testenv:ro" kilat-testenv sleep 3600 >/dev/null
 	@until podman exec $(TESTENV) test -f /tmp/session.env && podman exec $(TESTENV) bash -c '. /tmp/session.env; busctl --user list | grep -q org.freedesktop.portal.Desktop'; do sleep 1; done; sleep 4
 
+testenv-x11: build ## V5: X11 session in a container (Xvfb + openbox): kilat picks the X11 backend and types into the sink
+	podman build -q -t kilat-testenv-x11 -f testenv/Containerfile.x11 testenv
+	-podman rm -f -t0 $(TESTENV)-x11 >/dev/null 2>&1
+	podman run --rm -d --name $(TESTENV)-x11 -v "$(CURDIR)/target/debug/kilat:/usr/local/bin/kilat:ro" \
+	  -v "$(CURDIR)/testenv:/testenv:ro" kilat-testenv-x11 sleep 3600 >/dev/null
+	@until podman exec $(TESTENV)-x11 test -f /tmp/session.env; do sleep 1; done; sleep 2
+	podman exec $(TESTENV)-x11 /testenv/x11_check.sh; rc=$$?; podman rm -f -t0 $(TESTENV)-x11 >/dev/null 2>&1; exit $$rc
+
 testenv-down: ## stop the test container
 	-podman rm -f -t0 $(TESTENV) >/dev/null 2>&1
 
@@ -68,4 +76,4 @@ vm-eval: build ## V2: app eval suite on the VM (Calculator, Files, Settings, Fir
 vm-down: ## shut the VM down
 	testenv/vm.sh down
 
-.PHONY: help check deny hooks build testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-down
+.PHONY: help check deny hooks build testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-down
