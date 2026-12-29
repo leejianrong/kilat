@@ -29,3 +29,10 @@ shell (thin web UI) are both clients of that API. All state changes go through i
 Rust has less ready-made computer-use code than Python, so more is written from scratch, and Wayland portal and
 PipeWire work in Rust has rough edges. In return there is one agent implementation across every surface, a small
 binary, and a clean path to run the same core remotely. Contributors need Rust.
+
+## Refinement (V4 build)
+
+The API is HTTP/1.1 with JSON and server-sent events over the Unix socket, so a web UI and `curl` can both use it
+(`docs/api.md`). The daemon runs one session at a time and rejects a second start with the active id. The API key stays
+out of the protocol: it comes from the daemon's environment until the keyring lands. The daemon is a subcommand of the
+`kilat` binary for now (`kilat daemon`), which keeps one artifact to ship.
