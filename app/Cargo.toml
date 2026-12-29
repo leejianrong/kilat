@@ -1,0 +1,15 @@
+[package]
+name = "kilat-app"
+version = "0.0.1"
+edition = "2021"
+license = "Apache-2.0"
+description = "Kilat desktop shell: a client of the daemon API"
+
+# Not a member of the root workspace: Tauri needs system webview packages that `make check` and the core CI jobs do not.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }

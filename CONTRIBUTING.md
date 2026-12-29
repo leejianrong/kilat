@@ -8,3 +8,16 @@
 - Add a test for every fix. The loop is tested against a fake `Computer` and a fake provider. Real input paths are tested
   in the headless GNOME container (`make testenv-typing`, see [`testenv/README`](testenv/README)), never on your own desktop.
 - On Linux you need PipeWire headers: `sudo apt install libpipewire-0.3-dev libclang-dev pkg-config`.
+
+## The desktop app (`app/`)
+
+A Tauri 2 shell that only talks to the daemon's socket. It is its own Cargo project, outside the root workspace, so
+`make check` and the core CI jobs do not need its system packages.
+
+One time, on Ubuntu 24.04: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev
+libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev`, and `cargo install
+tauri-cli --version "^2" --locked`. Then `cd app && cargo build` (about 2 minutes cold) and `cargo run`.
+
+Do not open it on a desktop you are working on to test it. Run it on a private Xvfb and look with `kilat probe`:
+`Xvfb :98 -screen 0 1280x800x24 &`, then `DISPLAY=:98 GDK_BACKEND=x11 app/target/debug/kilat-app &` and
+`DISPLAY=:98 XDG_SESSION_TYPE=x11 kilat probe --out /tmp/app.jpg`.
