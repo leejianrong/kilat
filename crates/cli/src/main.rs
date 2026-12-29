@@ -309,16 +309,25 @@ pub(crate) fn config_dir() -> PathBuf {
 }
 
 #[cfg(target_os = "linux")]
-async fn open_computer() -> Result<kilat_core::backends::gnome_wayland::GnomeWayland, String> {
-    use kilat_core::backends::gnome_wayland::GnomeWayland;
-    use std::os::unix::fs::PermissionsExt;
+async fn open_computer() -> Result<kilat_core::backends::Screen, String> {
+    use kilat_core::backends::{Kind, Screen};
 
     match kilat_core::backends::choose(
         std::env::consts::OS,
         kilat_core::backends::current_session().as_deref(),
     )? {
-        kilat_core::backends::Kind::GnomeWayland => {}
+        Kind::GnomeWayland => open_wayland().await.map(Screen::Wayland),
+        Kind::X11 => kilat_core::backends::x11::X11::open()
+            .map(|c| Screen::X11(Box::new(c)))
+            .map_err(|e| e.to_string()),
     }
+}
+
+#[cfg(target_os = "linux")]
+async fn open_wayland() -> Result<kilat_core::backends::gnome_wayland::GnomeWayland, String> {
+    use kilat_core::backends::gnome_wayland::GnomeWayland;
+    use std::os::unix::fs::PermissionsExt;
+
     let token_path = config_dir().join("portal-token");
     let token = std::fs::read_to_string(&token_path)
         .ok()

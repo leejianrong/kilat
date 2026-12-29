@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: System libraries
-        run: sudo apt-get update && sudo apt-get install -y libpipewire-0.3-dev libclang-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libpipewire-0.3-dev libclang-dev pkg-config xvfb
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -20,6 +20,8 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+        env:
+          KILAT_REQUIRE_XVFB: "1"
   # The Linux-only backends are cfg-gated, so this proves the rest still builds on Windows. The cli cannot build there
   # yet: the daemon and its client use Unix sockets (card KIL-48). macOS is not here: GitHub's macOS runners queue for
   # 15 minutes or more; the M2 Mac mini is meant to be a self-hosted runner (KIL-42).

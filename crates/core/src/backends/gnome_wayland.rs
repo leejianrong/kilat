@@ -36,17 +36,17 @@ const KEYBOARD_SETTLE: Duration = Duration::from_millis(100);
 const KEYSYM_WARMUP: i32 = 0xff_ffff;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PixFmt {
+pub(super) enum PixFmt {
     Bgrx,
     Rgbx,
 }
 
-struct RawFrame {
-    width: u32,
-    height: u32,
-    stride: usize,
-    fmt: PixFmt,
-    data: Vec<u8>,
+pub(super) struct RawFrame {
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) stride: usize,
+    pub(super) fmt: PixFmt,
+    pub(super) data: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -312,7 +312,7 @@ impl Computer for GnomeWayland {
     }
 }
 
-fn encode(raw: &RawFrame, logical: Option<(u32, u32)>) -> Result<Frame, ComputerError> {
+pub(super) fn encode(raw: &RawFrame, logical: Option<(u32, u32)>) -> Result<Frame, ComputerError> {
     let (w, h) = (raw.width as usize, raw.height as usize);
     let mut rgb = Vec::with_capacity(w * h * 3);
     for row in 0..h {

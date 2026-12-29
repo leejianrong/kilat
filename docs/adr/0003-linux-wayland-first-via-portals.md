@@ -43,3 +43,11 @@ cannot persist on GNOME 46, the plan falls back to the Xorg session and the pitc
   each typed a 40-character string with no loss (`testenv/typing_check.sh`).
 - The portal dialog's "Allow Remote Interaction" toggle is off by default. Without it the session has no input
   devices, and the backend now returns an error saying so instead of failing on the first click.
+
+## Refinement (V5 build)
+
+The X11 backend (`backends/x11.rs`) uses `x11rb` (MIT or Apache-2.0, pure Rust, no libxcb): capture is GetImage on the root
+window, input is the XTEST extension. There is no consent dialog and no warm-up key. A keysym the layout lacks is bound to
+the last keycode for the moment it is typed (both columns, or the server folds it to lower case) and restored after.
+`backends::Screen` is the enum the CLI holds, since `Computer` is not object safe. Checked on a private Xvfb: a click and
+unicode text typed into a GTK text view, and a self-contained test that watches the events another X client receives.
