@@ -17,5 +17,5 @@ grep -qE '\bfail' <<<"$out" && { echo "a check failed: not merging" >&2; exit 1;
 gh pr merge "$pr" --squash --delete-branch
 git checkout -q main
 git pull -q
-git log --oneline | head -1
+git log --oneline -1
 [ -z "$card" ] || { pandan move "$card" done >/dev/null && echo "$card moved to done"; }
