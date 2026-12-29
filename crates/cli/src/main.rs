@@ -291,8 +291,13 @@ async fn serve() -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "linux"))]
+fn unsupported() -> String {
+    kilat_core::backends::choose(std::env::consts::OS, None).unwrap_err()
+}
+
+#[cfg(not(target_os = "linux"))]
 async fn serve() -> Result<(), String> {
-    Err("no backend for this OS yet".into())
+    Err(unsupported())
 }
 
 pub(crate) fn config_dir() -> PathBuf {
@@ -308,8 +313,11 @@ async fn open_computer() -> Result<kilat_core::backends::gnome_wayland::GnomeWay
     use kilat_core::backends::gnome_wayland::GnomeWayland;
     use std::os::unix::fs::PermissionsExt;
 
-    if std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "x11") {
-        return Err("this is an X11 session and only the GNOME Wayland backend exists so far (X11 is slice V5)".into());
+    match kilat_core::backends::choose(
+        std::env::consts::OS,
+        kilat_core::backends::current_session().as_deref(),
+    )? {
+        kilat_core::backends::Kind::GnomeWayland => {}
     }
     let token_path = config_dir().join("portal-token");
     let token = std::fs::read_to_string(&token_path)
@@ -381,7 +389,7 @@ async fn probe(out: PathBuf, act: Option<Vec<String>>) -> Result<(), String> {
 
 #[cfg(not(target_os = "linux"))]
 async fn probe(_: PathBuf, _: Option<Vec<String>>) -> Result<(), String> {
-    Err("no backend for this OS yet".into())
+    Err(unsupported())
 }
 
 async fn settings_cmd(action: Option<SettingsCmd>) -> Result<(), String> {
