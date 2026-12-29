@@ -357,7 +357,12 @@ mod tests {
             0,
             &CreateWindowAux::new()
                 .background_pixel(0x00ff_0000)
-                .event_mask(EventMask::KEY_PRESS | EventMask::BUTTON_PRESS),
+                .event_mask(
+                    EventMask::KEY_PRESS
+                        | EventMask::BUTTON_PRESS
+                        | EventMask::BUTTON_RELEASE
+                        | EventMask::BUTTON1_MOTION,
+                ),
         )
         .unwrap();
         c.map_window(win).unwrap();
@@ -450,5 +455,33 @@ mod tests {
         assert_eq!(buttons, vec![(3, 50, 60), (5, 50, 60), (5, 50, 60)]);
         // a, Shift, b (the server reports the base keysym), then ctrl, a.
         assert_eq!(presses, vec![0x61, SHIFT_L, 0x62, 0xffe3, 0x61]);
+    }
+
+    #[tokio::test]
+    async fn a_drag_presses_at_the_start_moves_through_the_path_and_releases_at_the_end() {
+        let Some(x) = Xvfb::start() else { return };
+        let (watch, ..) = watcher(&x.1);
+        let mut pc = X11::open_display(Some(&x.1)).unwrap();
+        pc.perform(&InputAction::Drag {
+            from: (120, 130),
+            to: (280, 250),
+        })
+        .await
+        .unwrap();
+        watch.sync().unwrap();
+        let (mut press, mut release, mut moves) = (None, None, Vec::new());
+        while let Some(ev) = watch.poll_for_event().unwrap() {
+            match ev {
+                Event::ButtonPress(b) => press = Some((b.detail, b.event_x, b.event_y)),
+                Event::ButtonRelease(b) => release = Some((b.detail, b.event_x, b.event_y)),
+                Event::MotionNotify(m) => moves.push((m.event_x, m.event_y)),
+                _ => {}
+            }
+        }
+        assert_eq!(press, Some((1, 20, 30)));
+        assert_eq!(release, Some((1, 180, 150)));
+        assert_eq!(moves.len(), DRAG_STEPS as usize, "{moves:?}");
+        assert!(moves.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 < w[1].1));
+        assert_eq!(moves.last(), Some(&(180, 150)));
     }
 }

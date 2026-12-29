@@ -41,6 +41,9 @@ enum Command {
         /// Also click at X,Y (in frame pixels) and type this text. Moves your real pointer.
         #[arg(long, num_args = 3, value_names = ["X", "Y", "TEXT"])]
         act: Option<Vec<String>>,
+        /// Also drag from X1,Y1 to X2,Y2 (in frame pixels), after any click. Moves your real pointer.
+        #[arg(long, num_args = 4, value_names = ["X1", "Y1", "X2", "Y2"])]
+        drag: Option<Vec<u32>>,
     },
     /// Do a task on this computer with a vision model. Moves the real pointer and types.
     ///
@@ -372,7 +375,11 @@ async fn open_wayland() -> Result<kilat_core::backends::gnome_wayland::GnomeWayl
 }
 
 #[cfg(target_os = "linux")]
-async fn probe(out: PathBuf, act: Option<Vec<String>>) -> Result<(), String> {
+async fn probe(
+    out: PathBuf,
+    act: Option<Vec<String>>,
+    drag: Option<Vec<u32>>,
+) -> Result<(), String> {
     use kilat_core::geometry::Scale;
 
     let mut pc = open_computer().await?;
@@ -415,11 +422,29 @@ async fn probe(out: PathBuf, act: Option<Vec<String>>) -> Result<(), String> {
             a[2].chars().count()
         );
     }
+    if let Some(d) = drag {
+        let scale = Scale {
+            frame_w: frame.width,
+            frame_h: frame.height,
+            screen_w: frame.screen_width,
+            screen_h: frame.screen_height,
+        };
+        let point = |x, y| {
+            scale
+                .to_screen(x, y)
+                .ok_or("drag point is outside the frame")
+        };
+        let (from, to) = (point(d[0], d[1])?, point(d[2], d[3])?);
+        pc.perform(&InputAction::Drag { from, to })
+            .await
+            .map_err(|e| e.to_string())?;
+        eprintln!("dragged {from:?} to {to:?}");
+    }
     Ok(())
 }
 
 #[cfg(not(target_os = "linux"))]
-async fn probe(_: PathBuf, _: Option<Vec<String>>) -> Result<(), String> {
+async fn probe(_: PathBuf, _: Option<Vec<String>>, _: Option<Vec<u32>>) -> Result<(), String> {
     Err(unsupported())
 }
 
@@ -478,7 +503,7 @@ fn main() -> ExitCode {
 
 async fn real_main() -> ExitCode {
     match Cli::parse().command {
-        Command::Probe { out, act } => match probe(out, act).await {
+        Command::Probe { out, act, drag } => match probe(out, act, drag).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("probe failed: {e}");
