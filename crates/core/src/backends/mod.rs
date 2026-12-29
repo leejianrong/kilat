@@ -45,13 +45,24 @@ pub enum Kind {
     X11,
 }
 
-/// The session the process runs in: `XDG_SESSION_TYPE`, else Wayland if a Wayland display is set (an SSH shell into a
-/// desktop session), else none.
+/// The session the process runs in: `XDG_SESSION_TYPE` when it names a desktop, else Wayland if a Wayland display is
+/// set, else X11 if `DISPLAY` is. A `tty` or unspecified type is what an SSH shell into a desktop session reports.
 pub fn current_session() -> Option<String> {
-    std::env::var("XDG_SESSION_TYPE")
-        .ok()
-        .filter(|t| !t.is_empty())
-        .or_else(|| std::env::var_os("WAYLAND_DISPLAY").map(|_| "wayland".to_owned()))
+    let var = |k| std::env::var(k).ok().filter(|v| !v.is_empty());
+    session_from(
+        var("XDG_SESSION_TYPE").as_deref(),
+        var("WAYLAND_DISPLAY").is_some(),
+        var("DISPLAY").is_some(),
+    )
+}
+
+fn session_from(kind: Option<&str>, wayland_display: bool, x_display: bool) -> Option<String> {
+    match kind {
+        Some(k) if k != "tty" && k != "unspecified" => Some(k.to_owned()),
+        _ if wayland_display => Some("wayland".into()),
+        _ if x_display => Some("x11".into()),
+        _ => kind.map(str::to_owned),
+    }
 }
 
 /// Picks the backend for an OS (`std::env::consts::OS`) and session type, or says what is missing and what to do.
@@ -70,6 +81,28 @@ pub fn choose(os: &str, session: Option<&str>) -> Result<Kind, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ssh_shell_into_a_desktop_finds_the_display_it_can_use() {
+        assert_eq!(
+            session_from(Some("x11"), true, true).as_deref(),
+            Some("x11")
+        );
+        assert_eq!(
+            session_from(Some("tty"), true, false).as_deref(),
+            Some("wayland")
+        );
+        assert_eq!(
+            session_from(Some("tty"), false, true).as_deref(),
+            Some("x11")
+        );
+        assert_eq!(session_from(None, false, true).as_deref(), Some("x11"));
+        assert_eq!(
+            session_from(Some("unspecified"), false, false).as_deref(),
+            Some("unspecified")
+        );
+        assert_eq!(session_from(None, false, false), None);
+    }
 
     #[test]
     fn every_os_and_session_pair_gets_a_backend_or_a_reason() {
