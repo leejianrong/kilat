@@ -4,8 +4,8 @@
 //! The daemon's local endpoint (ADR-0002): a Unix socket on Unix, a named pipe on Windows. Both are named by a path;
 //! on Windows the path is turned into a pipe name, so every caller keeps passing the same `socket_path()`.
 
-use std::io;
-use std::path::Path;
+#[cfg(unix)]
+use std::{io, path::Path};
 
 #[cfg(unix)]
 pub use tokio::net::UnixStream as Stream;

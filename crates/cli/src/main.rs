@@ -1,6 +1,10 @@
 // Copyright 2026 Kilat contributors
 // SPDX-License-Identifier: Apache-2.0
 
+// The real backends exist on Linux only so far, so on other systems the daemon, the loop and their helpers are
+// compiled and tested but not yet reachable from a command. Remove this when the Windows backend lands (KIL-38).
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;

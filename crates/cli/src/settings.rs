@@ -229,7 +229,6 @@ mod tests {
 
     #[test]
     fn saves_and_loads_with_owner_only_permissions() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("kilat-settings-{}", std::process::id()));
         let path = dir.join("settings.json");
         let s = Stored {
@@ -239,8 +238,11 @@ mod tests {
         };
         s.save(&path).unwrap();
         assert_eq!(Stored::load(&path), s);
+        #[cfg(unix)]
         assert_eq!(
-            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            std::os::unix::fs::PermissionsExt::mode(
+                &std::fs::metadata(&path).unwrap().permissions()
+            ) & 0o777,
             0o600
         );
         assert_eq!(Stored::load(&dir.join("missing.json")), Stored::default());
