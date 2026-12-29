@@ -27,7 +27,12 @@ grep -q "Bearer $KEY" /tmp/model-auth.txt && ok "model received the key from the
 grep -q "from saved settings" /tmp/sink.txt && ok "run used the saved model settings" || bad "sink missing the text"
 
 # Scan every place the key could leak.
-LEAKS=$(grep -rl "$KEY" ~/.config ~/.local/state /tmp/state /tmp/daemon.log /tmp/out.txt 2>/dev/null | grep -v model-auth || true)
+scan() { grep -rl "$KEY" ~/.config ~/.local/state /tmp/state /tmp/daemon.log /tmp/out.txt 2>/dev/null | grep -v model-auth || true; }
+# The scan must be able to fail: plant the key where a trace would be and see it found, then remove it.
+echo "$KEY" >/tmp/state/canary.txt
+[ -n "$(scan)" ] && ok "the leak scan finds a planted key" || bad "the leak scan cannot see a planted key"
+rm -f /tmp/state/canary.txt
+LEAKS=$(scan)
 [ -z "$LEAKS" ] && ok "key is in no config, trace, log or output file" || bad "key found in: $LEAKS"
 
 # The keyring entry is really there, then removed by clear-key.
