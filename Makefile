@@ -42,13 +42,16 @@ testenv-x11: ## V5: X11 session in a container (Xvfb + openbox, no PipeWire): a 
 	podman run --rm -d --name $(TESTENV)-x11 -v "$(CURDIR)/target/x11-only/debug/kilat:/usr/local/bin/kilat:ro" \
 	  -v "$(CURDIR)/testenv:/testenv:ro" kilat-testenv-x11 sleep 3600 >/dev/null
 	@until podman exec $(TESTENV)-x11 test -f /tmp/session.env; do sleep 1; done; sleep 2
-	podman exec $(TESTENV)-x11 /testenv/x11_check.sh; rc=$$?; podman rm -f -t0 $(TESTENV)-x11 >/dev/null 2>&1; exit $$rc
+	podman exec $(TESTENV)-x11 /testenv/x11_check.sh && podman exec $(TESTENV)-x11 /testenv/drag_check.sh; rc=$$?; podman rm -f -t0 $(TESTENV)-x11 >/dev/null 2>&1; exit $$rc
 
 testenv-down: ## stop the test container
 	-podman rm -f -t0 $(TESTENV) >/dev/null 2>&1
 
 testenv-typing: testenv-up ## V1 demo: consent, capture, click and type 5 fresh sessions in the container
 	podman exec $(TESTENV) /testenv/typing_check.sh; rc=$$?; $(MAKE) -s testenv-down; exit $$rc
+
+testenv-drag: testenv-up ## V8: a drag reaches a real app as press, motion and release (Wayland container)
+	podman exec $(TESTENV) /testenv/drag_check.sh; rc=$$?; $(MAKE) -s testenv-down; exit $$rc
 
 testenv-run: testenv-up ## V2 demo: `kilat run` with a scripted fake model drives the real backend
 	podman exec $(TESTENV) /testenv/run_check.sh; rc=$$?; $(MAKE) -s testenv-down; exit $$rc
@@ -77,4 +80,4 @@ vm-eval: build ## V2: app eval suite on the VM (Calculator, Files, Settings, Fir
 vm-down: ## shut the VM down
 	testenv/vm.sh down
 
-.PHONY: help check deny hooks build testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-down
+.PHONY: help check deny hooks build testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-down
