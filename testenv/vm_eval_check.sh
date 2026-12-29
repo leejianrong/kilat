@@ -1,24 +1,14 @@
 #!/bin/bash
-# V2 / KIL-16 on the VM. Needs `make vm-up` (and one portal approval on a fresh guest, done here by hardware clicks).
+# V2 / KIL-16 on the VM. Needs `make vm-up` after a `make vm-snapshot` (the snapshot holds the portal approval).
 #  1. do-nothing baseline: a scripted fake model that cannot do the tasks must score 0/4, so the checks can go red.
 #  2. oracle: for each task, setup, apply the task's `solve` command, then its `check` must pass (checks can go green).
 # No real model is involved; point `kilat eval` at one with KILAT_BASE_URL/KILAT_MODEL to score it for real.
 set -u
 cd "$(dirname "$0")"
 V=./vm.sh
-D=${KILAT_VM_DIR:-$HOME/.local/share/kilat-vm}
-G() { $V ssh ". /tmp/env.sh; $*"; }
-scp -q -i "$D/id_ed25519" -P 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
-  ../target/debug/kilat vm_setup.sh atspi.py press.py suite-apps.json kilat@127.0.0.1:/tmp/ || exit 1
-$V ssh 'cat > /tmp/env.sh' <<'EOT'
-export XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WAYLAND_DISPLAY=wayland-0 XDG_STATE_HOME=/tmp/state
-EOT
-G 'gsettings set org.gnome.desktop.interface toolkit-accessibility true; chmod +x /tmp/kilat /tmp/*.sh /tmp/*.py'
-if ! G 'test -f ~/.config/kilat/portal-token'; then
-  G '(nohup /tmp/kilat probe --out /tmp/c0.jpg >/tmp/probe.log 2>&1 &); sleep 6'
-  $V click 923 323; sleep 1; $V click 960 189; sleep 4
-  G 'test -f ~/.config/kilat/portal-token' || { echo "portal approval failed" >&2; exit 1; }
-fi
+G() { $V sh "$*"; }
+$V stage || exit 1
+G 'test -f ~/.config/kilat/portal-token' || { echo "no portal approval in this guest: run make vm-snapshot" >&2; exit 1; }
 python3 fake_model.py 8099 >/tmp/vm-fake-model.log 2>&1 & FAKE=$!
 trap 'kill $FAKE 2>/dev/null' EXIT
 sleep 1

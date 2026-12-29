@@ -16,7 +16,8 @@ keyboard. Rust workspace (`crates/core`, `crates/cli`). Design lives in `PLAN.md
   `PKG_CONFIG_PATH` and bindgen at them. Use `make`, not bare `cargo build`.
 - Write code with the `lean-code` skill (smallest diff, delete what you supersede, comment only a non-obvious why,
   put the net `+N / -M` in the PR). Gates and tests follow `dev-playbook`: a test for every fix.
-- One branch per card off `main`, PR only, squash merge once CI is green. Work the Pandan board KIL and move cards as you go.
+- One branch per card off `main`, PR only, squash merge once CI is green (`scripts/land PR [CARD]` waits for CI, merges,
+  updates main and moves the card). Work the Pandan board KIL and move cards as you go.
 - Loop tests use a fake `Computer` and a fake provider. Real backends are checked by `kilat probe` and the container suite.
 - Tests that need real apps or a real login session run in a KVM VM: read `docs/vm-testing.md` first (`make vm-up`).
 - `testenv/README` explains the container and its helper scripts (they use Mutter's own D-Bus API, only to approve the

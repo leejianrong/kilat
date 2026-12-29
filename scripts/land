@@ -1,0 +1,21 @@
+#!/bin/bash
+# Land a PR once CI is green: wait for the checks, squash-merge, delete the branch, update main, and move the card.
+# Usage: scripts/land PR [CARD]      e.g. scripts/land 15 KIL-22
+# Stops without merging if any check fails or does not finish in 15 minutes.
+set -euo pipefail
+pr=${1:?usage: scripts/land PR [CARD]}
+card=${2:-}
+sleep 15 # checks take a moment to appear after a push
+for _ in $(seq 1 45); do
+  out=$(gh pr checks "$pr" 2>&1 || true)
+  grep -qE 'pending|queued|in_progress|no checks' <<<"$out" || break
+  sleep 20
+done
+echo "$out"
+grep -qE 'pending|queued|in_progress|no checks' <<<"$out" && { echo "checks did not finish" >&2; exit 1; }
+grep -qE '\bfail' <<<"$out" && { echo "a check failed: not merging" >&2; exit 1; }
+gh pr merge "$pr" --squash --delete-branch
+git checkout -q main
+git pull -q
+git log --oneline | head -1
+[ -z "$card" ] || pandan move "$card" done | head -1
