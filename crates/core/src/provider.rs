@@ -76,7 +76,7 @@ pub trait Provider {
     async fn verify(&self, messages: &[Message]) -> Result<Verdict, ProviderError>;
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct OpenAiConfig {
     /// Up to and including the version segment, e.g. `https://api.openai.com/v1` or `http://localhost:11434/v1`.
     pub base_url: String,
@@ -85,6 +85,19 @@ pub struct OpenAiConfig {
     /// Ask for the action as a tool call. Off for models without tool calling: the action then comes back as JSON text.
     pub tool_calls: bool,
     pub timeout: Duration,
+}
+
+/// Hand-written so a stray `{:?}` can never print the API key.
+impl std::fmt::Debug for OpenAiConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenAiConfig")
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
+            .field("tool_calls", &self.tool_calls)
+            .field("timeout", &self.timeout)
+            .finish()
+    }
 }
 
 pub struct OpenAiProvider {
@@ -506,6 +519,18 @@ mod tests {
                 .contains("safety checker"));
             assert!(req.get("tools").is_none());
         }
+    }
+
+    #[test]
+    fn the_api_key_never_shows_in_debug_output() {
+        let cfg = OpenAiConfig {
+            base_url: "http://x/v1".into(),
+            model: "m".into(),
+            api_key: Some("sk-very-secret".into()),
+            tool_calls: true,
+            timeout: Duration::from_secs(1),
+        };
+        assert!(!format!("{cfg:?}").contains("sk-very-secret"));
     }
 
     #[test]

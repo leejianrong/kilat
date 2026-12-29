@@ -12,6 +12,10 @@ sleep 4
 sleep 4
 run() { kilat run --base-url http://127.0.0.1:8099/v1 --model fake --no-tools --confirm-timeout 3 "delete: type \"$1\"" 2>/tmp/err.txt; }
 fail=0
+# Nothing starts until the privacy notice is accepted (no terminal here, so it must be accepted on purpose).
+kilat run --base-url http://127.0.0.1:8099/v1 --model fake --no-tools "delete: type \"zzz\"" </dev/null 2>/tmp/err.txt
+if [ $? -ne 0 ] && grep -q "kilat settings acknowledge" /tmp/err.txt && [ ! -s /tmp/sink.txt ]; then echo "refused until the notice is accepted"; else echo "FAIL: ran before the privacy notice was accepted"; fail=1; fi
+kilat settings acknowledge
 touch /tmp/sink.reset; sleep 1
 echo n | run denied; sleep 1
 grep -q "held:" /tmp/err.txt || { echo "FAIL: nothing was held"; fail=1; }

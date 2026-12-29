@@ -9,6 +9,8 @@ SYSBUS=$(dbus-daemon --session --fork --print-address --address=unix:path=/tmp/f
 export DBUS_SYSTEM_BUS_ADDRESS=$SYSBUS
 exec dbus-run-session -- bash -c '
   printf "export XDG_RUNTIME_DIR=%s DBUS_SESSION_BUS_ADDRESS=%s DBUS_SYSTEM_BUS_ADDRESS=%s WAYLAND_DISPLAY=wayland-0 DISPLAY=:0 XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME\n" "$XDG_RUNTIME_DIR" "$DBUS_SESSION_BUS_ADDRESS" "$DBUS_SYSTEM_BUS_ADDRESS" > /tmp/session.env
+  # An unlocked login keyring (empty password) so the Secret Service answers without a prompt.
+  echo | gnome-keyring-daemon --unlock --components=secrets >/tmp/keyring.log 2>&1
   pipewire >/tmp/pipewire.log 2>&1 &
   wireplumber >/tmp/wireplumber.log 2>&1 &
   sleep 1

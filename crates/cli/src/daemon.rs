@@ -26,6 +26,8 @@ use serde_json::{json, Value};
 use tokio::sync::{oneshot, watch, Notify};
 use tokio_stream::wrappers::ReceiverStream;
 
+use crate::settings::{self, Keys, Stored};
+
 pub const MAX_STEPS: u32 = 30;
 pub const MAX_TIME: u64 = 300;
 pub const CONFIRM_TIMEOUT: u64 = 60;
@@ -61,16 +63,31 @@ impl Default for Limits {
     }
 }
 
-/// The body of `POST /v1/sessions`. The API key is never part of it: the daemon reads `KILAT_API_KEY`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// The body of `POST /v1/sessions`. `base_url` and `model` fall back to the saved settings when empty. The API key is
+/// never part of it (skipped both ways): the daemon takes it from `KILAT_API_KEY` or the keyring.
+#[derive(Clone, Serialize, Deserialize)]
 pub struct RunRequest {
     pub task: String,
+    #[serde(default)]
     pub base_url: String,
+    #[serde(default)]
     pub model: String,
     #[serde(default)]
     pub no_tools: bool,
     #[serde(flatten)]
     pub limits: Limits,
+    #[serde(skip)]
+    pub api_key: Option<String>,
+}
+
+impl std::fmt::Debug for RunRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RunRequest")
+            .field("task", &self.task)
+            .field("model", &self.model)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
+            .finish_non_exhaustive()
+    }
 }
 
 impl RunRequest {
@@ -78,7 +95,7 @@ impl RunRequest {
         OpenAiConfig {
             base_url: self.base_url.clone(),
             model: self.model.clone(),
-            api_key: std::env::var("KILAT_API_KEY").ok(),
+            api_key: self.api_key.clone(),
             tool_calls: !self.no_tools,
             timeout: Duration::from_secs(60),
         }
@@ -156,22 +173,56 @@ pub trait Launch: Send + Sync + 'static {
     fn launch(&self, req: RunRequest, session: Arc<Session>) -> Job;
 }
 
+/// Where settings and the key are kept; tests pass their own.
+pub struct Env {
+    pub keys: Box<dyn Keys>,
+    pub settings_path: PathBuf,
+}
+
+#[cfg(test)]
+impl Env {
+    pub fn for_test(acknowledged: bool) -> Env {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("kilat-env-{}-{n}", std::process::id()));
+        let path = dir.join("settings.json");
+        Stored {
+            acknowledged,
+            ..Stored::default()
+        }
+        .save(&path)
+        .unwrap();
+        Env {
+            keys: Box::new(settings::MemoryKeys::default()),
+            settings_path: path,
+        }
+    }
+}
+
 struct App {
     launcher: Box<dyn Launch>,
+    keys: Box<dyn Keys>,
+    settings_path: PathBuf,
+    settings: Mutex<Stored>,
     active: Mutex<Option<Arc<Session>>>,
     sessions: Mutex<Vec<Arc<Session>>>,
 }
 
 type Shared = Arc<App>;
 
-pub fn router(launcher: impl Launch) -> Router {
+pub fn router(launcher: impl Launch, env: Env) -> Router {
     let app: Shared = Arc::new(App {
         launcher: Box::new(launcher),
+        settings: Mutex::new(Stored::load(&env.settings_path)),
+        keys: env.keys,
+        settings_path: env.settings_path,
         active: Mutex::new(None),
         sessions: Mutex::new(Vec::new()),
     });
     Router::new()
         .route("/v1/status", get(status))
+        .route("/v1/settings", get(get_settings).put(put_settings))
+        .route("/v1/settings/acknowledge", post(acknowledge))
         .route("/v1/sessions", post(start))
         .route("/v1/sessions/{id}", get(show))
         .route("/v1/sessions/{id}/events", get(events))
@@ -208,9 +259,58 @@ async fn status(State(app): State<Shared>) -> Json<Value> {
     Json(json!({ "version": env!("CARGO_PKG_VERSION"), "active": active_id(&app) }))
 }
 
-async fn start(State(app): State<Shared>, Json(req): Json<RunRequest>) -> Response {
+async fn start(State(app): State<Shared>, Json(mut req): Json<RunRequest>) -> Response {
     if req.task.trim().is_empty() {
         return error(StatusCode::BAD_REQUEST, "the task is empty");
+    }
+    if let Some(id) = active_id(&app) {
+        let body = json!({ "error": "a session is already running", "active": id });
+        return (StatusCode::CONFLICT, Json(body)).into_response();
+    }
+    let stored = app.settings.lock().unwrap().clone();
+    if !stored.acknowledged {
+        let body =
+            json!({ "error": "privacy_not_acknowledged", "notice": settings::PRIVACY_NOTICE });
+        return (StatusCode::PRECONDITION_FAILED, Json(body)).into_response();
+    }
+    let pick = |asked: &str, saved: &Option<String>, default: &str| {
+        Some(asked)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+            .or_else(|| saved.clone())
+            .unwrap_or_else(|| default.to_owned())
+    };
+    req.base_url = pick(&req.base_url, &stored.base_url, settings::DEFAULT_BASE_URL);
+    req.model = pick(&req.model, &stored.model, "");
+    req.no_tools |= stored.no_tools;
+    if req.model.is_empty() {
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "no model is set: run `kilat settings set --model NAME`",
+        );
+    }
+    let resolved = Stored {
+        base_url: Some(req.base_url.clone()),
+        model: Some(req.model.clone()),
+        ..Stored::default()
+    };
+    if let Err(e) = resolved.validate() {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, &e);
+    }
+    req.api_key = std::env::var("KILAT_API_KEY")
+        .ok()
+        .filter(|k| !k.is_empty());
+    if req.api_key.is_none() && stored.key_stored {
+        match app.keys.get().await {
+            Ok(Some(k)) => req.api_key = Some(k),
+            Ok(None) => {
+                return error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "the saved API key is missing from the keyring: set it again",
+                )
+            }
+            Err(e) => return error(StatusCode::SERVICE_UNAVAILABLE, &e),
+        }
     }
     let session = {
         let mut active = app.active.lock().unwrap();
@@ -250,6 +350,70 @@ async fn start(State(app): State<Shared>, Json(req): Json<RunRequest>) -> Respon
         }
     });
     (StatusCode::CREATED, Json(json!({ "id": session.id }))).into_response()
+}
+
+async fn get_settings(State(app): State<Shared>) -> Json<Value> {
+    let s = app.settings.lock().unwrap().clone();
+    let mut body = json!({
+        "base_url": s.base_url, "model": s.model, "no_tools": s.no_tools,
+        "has_key": s.key_stored, "acknowledged": s.acknowledged,
+    });
+    if !s.acknowledged {
+        body["privacy_notice"] = json!(settings::PRIVACY_NOTICE);
+    }
+    Json(body)
+}
+
+/// Absent fields stay as they are. `api_key` is write-only: a value saves it in the keyring, an empty string removes it.
+#[derive(Deserialize)]
+struct SettingsBody {
+    base_url: Option<String>,
+    model: Option<String>,
+    no_tools: Option<bool>,
+    api_key: Option<String>,
+}
+
+async fn put_settings(State(app): State<Shared>, Json(b): Json<SettingsBody>) -> Response {
+    let mut new = app.settings.lock().unwrap().clone();
+    let blank_is_none = |v: String| Some(v).filter(|v| !v.trim().is_empty());
+    if let Some(v) = b.base_url {
+        new.base_url = blank_is_none(v);
+    }
+    if let Some(v) = b.model {
+        new.model = blank_is_none(v);
+    }
+    new.no_tools = b.no_tools.unwrap_or(new.no_tools);
+    if let Err(e) = new.validate() {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, &e);
+    }
+    match b.api_key.as_deref() {
+        Some("") => match app.keys.delete().await {
+            Ok(()) => new.key_stored = false,
+            Err(e) => return error(StatusCode::SERVICE_UNAVAILABLE, &e),
+        },
+        Some(key) => match app.keys.set(key).await {
+            Ok(()) => new.key_stored = true,
+            Err(e) => return error(StatusCode::SERVICE_UNAVAILABLE, &e),
+        },
+        None => {}
+    }
+    save_settings(&app, new)
+}
+
+async fn acknowledge(State(app): State<Shared>) -> Response {
+    let mut new = app.settings.lock().unwrap().clone();
+    new.acknowledged = true;
+    save_settings(&app, new)
+}
+
+fn save_settings(app: &App, new: Stored) -> Response {
+    match new.save(&app.settings_path) {
+        Ok(()) => {
+            *app.settings.lock().unwrap() = new;
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
 }
 
 async fn show(State(app): State<Shared>, UrlPath(id): UrlPath<String>) -> Response {
@@ -357,7 +521,7 @@ pub fn socket_path() -> PathBuf {
 }
 
 /// Listens on `path` (mode 0600) until SIGTERM or Ctrl-C. Refuses to start if another daemon answers there.
-pub async fn serve(path: &Path, launcher: impl Launch) -> Result<(), String> {
+pub async fn serve(path: &Path, launcher: impl Launch, env: Env) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     use tokio::net::{UnixListener, UnixStream};
     use tokio::signal::unix::{signal, SignalKind};
@@ -379,7 +543,7 @@ pub async fn serve(path: &Path, launcher: impl Launch) -> Result<(), String> {
     let mut int = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
     eprintln!("kilat daemon listening on {}", path.display());
     let served = tokio::select! {
-        r = axum::serve(listener, router(launcher)) => r.map_err(|e| e.to_string()),
+        r = axum::serve(listener, router(launcher, env)) => r.map_err(|e| e.to_string()),
         _ = term.recv() => Ok(()),
         _ = int.recv() => Ok(()),
     };
@@ -477,7 +641,11 @@ mod tests {
     }
 
     async fn start_ok(app: &Router, task: &str) -> String {
-        let (code, body) = call(app, "POST", "/v1/sessions", start_body(task)).await;
+        start_ok_with(app, start_body(task).unwrap()).await
+    }
+
+    async fn start_ok_with(app: &Router, body: Value) -> String {
+        let (code, body) = call(app, "POST", "/v1/sessions", Some(body)).await;
         assert_eq!(code, StatusCode::CREATED, "{body}");
         serde_json::from_str::<Value>(&body).unwrap()["id"]
             .as_str()
@@ -498,7 +666,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_second_start_is_rejected_with_the_active_id_until_the_first_ends() {
-        let app = router(Scripted);
+        let app = router(Scripted, Env::for_test(true));
         let first = start_ok(&app, "one").await;
         let (code, body) = call(&app, "POST", "/v1/sessions", start_body("two")).await;
         assert_eq!(code, StatusCode::CONFLICT);
@@ -530,7 +698,7 @@ mod tests {
 
     #[tokio::test]
     async fn confirm_answers_the_held_action_and_the_event_stream_replays_everything() {
-        let app = router(Scripted);
+        let app = router(Scripted, Env::for_test(true));
         let id = start_ok(&app, "delete it").await;
         tokio::time::sleep(Duration::from_millis(100)).await;
         let uri = format!("/v1/sessions/{id}/confirm");
@@ -563,7 +731,7 @@ mod tests {
 
     #[tokio::test]
     async fn stop_ends_a_run_that_is_waiting_for_an_answer() {
-        let app = router(Scripted);
+        let app = router(Scripted, Env::for_test(true));
         let id = start_ok(&app, "wait").await;
         tokio::time::sleep(Duration::from_millis(50)).await;
         call(&app, "POST", &format!("/v1/sessions/{id}/stop"), None).await;
@@ -574,7 +742,7 @@ mod tests {
 
     #[tokio::test]
     async fn bad_requests_and_unknown_sessions_get_clear_errors() {
-        let app = router(Scripted);
+        let app = router(Scripted, Env::for_test(true));
         assert_eq!(
             call(&app, "POST", "/v1/sessions", start_body("  ")).await.0,
             StatusCode::BAD_REQUEST
@@ -595,6 +763,105 @@ mod tests {
         );
     }
 
+    /// Remembers what it was asked to run, then finishes at once.
+    struct Capture(Arc<Mutex<Option<RunRequest>>>);
+
+    impl Launch for Capture {
+        fn launch(&self, req: RunRequest, s: Arc<Session>) -> Job {
+            *self.0.lock().unwrap() = Some(req);
+            Box::pin(async move {
+                s.record(&Event::Halted {
+                    step: 0,
+                    halt: Halt::Done("ok".into()),
+                })
+            })
+        }
+    }
+
+    fn capture_app(env: Env) -> (Router, Arc<Mutex<Option<RunRequest>>>) {
+        let seen = Arc::new(Mutex::new(None));
+        (router(Capture(seen.clone()), env), seen)
+    }
+
+    #[tokio::test]
+    async fn nothing_starts_until_the_privacy_notice_is_accepted() {
+        let (app, seen) = capture_app(Env::for_test(false));
+        let (code, body) = call(&app, "POST", "/v1/sessions", start_body("x")).await;
+        assert_eq!(code, StatusCode::PRECONDITION_FAILED);
+        assert!(
+            body.contains("privacy_not_acknowledged") && body.contains("screenshots"),
+            "{body}"
+        );
+        assert!(seen.lock().unwrap().is_none(), "the launcher must not run");
+        let (_, shown) = call(&app, "GET", "/v1/settings", None).await;
+        assert!(shown.contains("privacy_notice"), "{shown}");
+        let (code, _) = call(&app, "POST", "/v1/settings/acknowledge", None).await;
+        assert_eq!(code, StatusCode::NO_CONTENT);
+        start_ok(&app, "x").await;
+    }
+
+    #[tokio::test]
+    async fn saved_settings_fill_in_what_a_run_leaves_out_and_the_key_comes_from_the_keyring() {
+        let env = Env::for_test(true);
+        let path = env.settings_path.clone();
+        let (app, seen) = capture_app(env);
+        let put = |b: Value| call(&app, "PUT", "/v1/settings", Some(b));
+        let (code, _) = put(json!({ "base_url": "http://localhost:11434/v1", "model": "llava", "no_tools": true, "api_key": "sk-top-secret" })).await;
+        assert_eq!(code, StatusCode::NO_CONTENT);
+
+        let (_, shown) = call(&app, "GET", "/v1/settings", None).await;
+        assert!(
+            shown.contains("llava") && shown.contains("\"has_key\":true"),
+            "{shown}"
+        );
+        assert!(
+            !shown.contains("sk-top-secret"),
+            "the API never returns the key"
+        );
+        let on_disk = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            on_disk.contains("llava") && !on_disk.contains("sk-top-secret"),
+            "{on_disk}"
+        );
+
+        let id = start_ok_with(&app, json!({ "task": "t" })).await;
+        let req = seen.lock().unwrap().take().unwrap();
+        assert_eq!(
+            (req.base_url.as_str(), req.model.as_str(), req.no_tools),
+            ("http://localhost:11434/v1", "llava", true)
+        );
+        assert_eq!(req.api_key.as_deref(), Some("sk-top-secret"));
+        assert!(!format!("{req:?}").contains("sk-top-secret"));
+        wait_ended(&app, &id).await;
+
+        // A value in the request wins over the saved one; clearing the key removes it.
+        start_ok_with(&app, json!({ "task": "t", "model": "other" })).await;
+        assert_eq!(seen.lock().unwrap().take().unwrap().model, "other");
+        let (code, _) = put(json!({ "api_key": "" })).await;
+        assert_eq!(code, StatusCode::NO_CONTENT);
+        let (_, shown) = call(&app, "GET", "/v1/settings", None).await;
+        assert!(shown.contains("\"has_key\":false"), "{shown}");
+    }
+
+    #[tokio::test]
+    async fn bad_settings_are_refused_and_not_saved() {
+        let (app, _) = capture_app(Env::for_test(true));
+        let (code, body) = call(
+            &app,
+            "PUT",
+            "/v1/settings",
+            Some(json!({ "base_url": "localhost:11434" })),
+        )
+        .await;
+        assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        let (_, shown) = call(&app, "GET", "/v1/settings", None).await;
+        assert!(shown.contains("\"base_url\":null"), "{shown}");
+        // With no model anywhere, a run says what to do rather than failing later.
+        let (code, body) = call(&app, "POST", "/v1/sessions", Some(json!({ "task": "t" }))).await;
+        assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(body.contains("kilat settings set --model"), "{body}");
+    }
+
     #[test]
     fn session_ids_never_repeat_even_within_a_millisecond() {
         assert_eq!(next_id(None, 7), 7);
@@ -611,7 +878,7 @@ mod tests {
                 Box::pin(async {})
             }
         }
-        let app = router(Quits);
+        let app = router(Quits, Env::for_test(true));
         let id = start_ok(&app, "x").await;
         wait_ended(&app, &id).await;
         start_ok(&app, "y").await;
@@ -622,7 +889,7 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let path = std::env::temp_dir().join(format!("kilat-test-{}.sock", std::process::id()));
         let p = path.clone();
-        let server = tokio::spawn(async move { serve(&p, Scripted).await });
+        let server = tokio::spawn(async move { serve(&p, Scripted, Env::for_test(true)).await });
         let mut stream = loop {
             if let Ok(s) = tokio::net::UnixStream::connect(&path).await {
                 break s;
@@ -639,7 +906,7 @@ mod tests {
             reply.starts_with("HTTP/1.1 200") && reply.contains("\"active\":null"),
             "{reply}"
         );
-        assert!(serve(&path, Scripted)
+        assert!(serve(&path, Scripted, Env::for_test(true))
             .await
             .unwrap_err()
             .contains("already listening"));

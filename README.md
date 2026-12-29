@@ -49,16 +49,19 @@ make build
 To give a task to a model (hosted, or local through Ollama's OpenAI-compatible endpoint). This moves the real pointer and types:
 
 ```sh
-export KILAT_API_KEY=...                       # omit for a local model
-./target/debug/kilat run --model gpt-4o "open the calculator and compute 17 times 23"
-./target/debug/kilat run --base-url http://localhost:11434/v1 --model qwen2.5vl --no-tools "..."
+./target/debug/kilat settings set --model gpt-4o       # saved; --base-url and --no-tools true likewise (local Ollama: http://localhost:11434/v1)
+./target/debug/kilat settings set-key                   # hidden prompt; the key goes into the system keyring, never a file
+./target/debug/kilat run "open the calculator and compute 17 times 23"
+./target/debug/kilat run --base-url http://localhost:11434/v1 --model qwen2.5vl --no-tools "..."   # flags override the saved settings
 ```
+
+The first `kilat run` shows a privacy notice (screenshots of your screen go to the model you chose and are kept on this computer) and asks you to accept it once; without a terminal, run `kilat settings acknowledge`. Settings are in `~/.config/kilat/settings.json` (no secrets); the key is in the Secret Service keyring (GNOME Keyring, KWallet), and `kilat settings` shows everything except the key. `KILAT_API_KEY`, if set in the daemon's environment, wins over the keyring; use it for CI. A local model needs no key.
 
 It prints each step, saves a JSONL trace and every screenshot it saw under `~/.local/state/kilat/sessions/<id>/` (screenshots can show private content), and exits 0 when done, 1 on failure, 2 when stopped, 3
 when it runs out of steps (`--max-steps`, default 30) or time (`--max-time`, default 300 s). `--no-tools` is for models
 without tool calling. Run `kilat install-shortcut` once to bind Ctrl+Alt+K to `kilat stop` in GNOME; that changes your desktop settings, and I have not yet checked a real key press fires it. `make testenv-run` runs the same command in the container against a scripted fake model.
 
-`kilat run`, `kilat eval` and `kilat stop` are clients of a background daemon (`kilat daemon`, `docs/api.md`): the first run starts it if none is running (its log is `~/.local/state/kilat/daemon.log`), it serves one session at a time over a Unix socket, and a run keeps going if you close its terminal, so `kilat stop` still reaches it. The daemon reads `KILAT_API_KEY` from the environment it was started in, so if you change the key, stop the daemon (`pkill -f 'kilat daemon'`) and run again. `make testenv-daemon` exercises the API in the container.
+`kilat run`, `kilat eval` and `kilat stop` are clients of a background daemon (`kilat daemon`, `docs/api.md`): the first run starts it if none is running (its log is `~/.local/state/kilat/daemon.log`), it serves one session at a time over a Unix socket, and a run keeps going if you close its terminal, so `kilat stop` still reaches it. `make testenv-daemon` exercises the API in the container.
 
 `kilat report` turns the newest session (or one you name) into a single HTML page with every screenshot, intent and action, written next to the trace and printed; it contains the screenshots, so treat it like them.
 

@@ -14,9 +14,15 @@ port. One session is active at a time. JSON in and out; errors are `{"error": ".
 | `POST /v1/sessions/{id}/confirm` | Answers the held action: body `{"allowed": true or false}` | `204`; `409` if nothing is waiting |
 | `POST /v1/sessions/{id}/stop` | Ends the run now, without asking the model | `202`; `409` if it already ended |
 
-The start body is `{"task", "base_url", "model", "no_tools"?, "max_steps"?, "max_time"?, "confirm_timeout"?,
-"max_actions_per_sec"?}` with the same defaults as the CLI flags. The API key is never in it: the daemon reads
-`KILAT_API_KEY` from its own environment (a keyring comes with the settings screen).
+| `GET /v1/settings` | `{"base_url", "model", "no_tools", "has_key", "acknowledged"}`, plus `privacy_notice` until accepted. Never the key | `200` |
+| `PUT /v1/settings` | Any of `base_url`, `model`, `no_tools`, and write-only `api_key` (a value saves it in the keyring, `""` removes it) | `204`; `422` if invalid; `503` if the keyring is unavailable |
+| `POST /v1/settings/acknowledge` | Accepts the privacy notice | `204` |
+
+The start body is `{"task", "base_url"?, "model"?, "no_tools"?, "max_steps"?, "max_time"?, "confirm_timeout"?,
+"max_actions_per_sec"?}`. A missing `base_url`, `model` or `no_tools` comes from the saved settings, so a UI that only
+has a task field works. Until the privacy notice is accepted a start returns `412 {"error": "privacy_not_acknowledged",
+"notice"}`; with no model anywhere it returns `422`. The API key is never in the body: the daemon uses
+`KILAT_API_KEY` from its own environment if set, else the keyring entry. No endpoint returns the key.
 
 Events are the loop's events, each with a `kind`: `captured`, `acted`, `confirming`, `answered`, `invalid`, `halted`.
 The last is always `halted`, with `halt` one of `done`, `failed`, `stopped`, `step_budget`, `time_budget`.

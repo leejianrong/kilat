@@ -2,7 +2,7 @@ FROM docker.io/library/ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gnome-shell mutter xwayland xdg-desktop-portal xdg-desktop-portal-gnome xdg-desktop-portal-gtk \
-    pipewire wireplumber dbus dbus-user-session gnome-text-editor gnome-calculator \
+    pipewire wireplumber gnome-keyring libsecret-tools dbus dbus-user-session gnome-text-editor gnome-calculator \
     gsettings-desktop-schemas adwaita-icon-theme fonts-dejavu-core procps libglib2.0-bin python3-gi gir1.2-glib-2.0 gir1.2-gtk-4.0 gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-tools \
     mesa-vulkan-drivers libgl1-mesa-dri ca-certificates \
  && rm -rf /var/lib/apt/lists/*

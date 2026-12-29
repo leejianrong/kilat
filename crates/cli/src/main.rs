@@ -13,6 +13,7 @@ mod control;
 mod daemon;
 mod eval;
 mod report;
+mod settings;
 use daemon::{Limits, RunRequest};
 use kilat_core::{
     Action, Computer, Confirmer, Event, Halt, InputAction, MouseButton, OpenAiProvider,
@@ -38,7 +39,8 @@ enum Command {
     },
     /// Do a task on this computer with a vision model. Moves the real pointer and types.
     ///
-    /// The API key is read from KILAT_API_KEY, never from an argument. Exit codes: 0 done, 1 failed,
+    /// The endpoint and model default to `kilat settings`. The API key comes from the keyring (or KILAT_API_KEY in the
+    /// daemon's environment), never from an argument. Exit codes: 0 done, 1 failed,
     /// 3 out of steps or time.
     Run {
         /// What to do, in plain words.
@@ -57,7 +59,7 @@ enum Command {
     },
     /// Serve the local API on a Unix socket (a UI or `kilat run` is a client of it). One active session at a time.
     ///
-    /// The model's API key comes from KILAT_API_KEY in the daemon's environment, never over the socket.
+    /// The model's API key comes from KILAT_API_KEY in the daemon's environment or the keyring, never over the socket.
     Daemon,
     /// End the active `kilat run` (it exits with code 2). Never goes through the model.
     Stop,
@@ -65,6 +67,11 @@ enum Command {
     InstallShortcut {
         #[arg(long, default_value = "<Ctrl><Alt>k")]
         binding: String,
+    },
+    /// Show or change the saved model settings and the API key (kept in the system keyring, never in a file).
+    Settings {
+        #[command(subcommand)]
+        action: Option<SettingsCmd>,
     },
     /// Run every task in a suite file and print a pass/fail table. Moves the real pointer and types.
     ///
@@ -80,17 +87,34 @@ enum Command {
     },
 }
 
+#[derive(Subcommand)]
+enum SettingsCmd {
+    /// Save the endpoint, model or tool-call mode used when `kilat run` is given none.
+    Set {
+        #[arg(long)]
+        base_url: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        /// true if the model has no tool calling (the action then comes back as JSON text).
+        #[arg(long)]
+        no_tools: Option<bool>,
+    },
+    /// Save the API key in the keyring. Read from a hidden prompt, or from standard input when piped; never an argument.
+    SetKey,
+    /// Remove the saved API key.
+    ClearKey,
+    /// Accept the privacy notice without being asked on the next run.
+    Acknowledge,
+}
+
 #[derive(clap::Args)]
 struct ModelArgs {
-    /// OpenAI-compatible endpoint up to the version segment (Ollama: http://localhost:11434/v1).
-    #[arg(
-        long,
-        env = "KILAT_BASE_URL",
-        default_value = "https://api.openai.com/v1"
-    )]
-    base_url: String,
+    /// OpenAI-compatible endpoint up to the version segment (Ollama: http://localhost:11434/v1). Default: the saved setting.
+    #[arg(long, env = "KILAT_BASE_URL")]
+    base_url: Option<String>,
+    /// Model name. Default: the saved setting.
     #[arg(long, env = "KILAT_MODEL")]
-    model: String,
+    model: Option<String>,
     /// The model has no tool calling: ask for the action as JSON text instead.
     #[arg(long)]
     no_tools: bool,
@@ -102,10 +126,11 @@ impl ModelArgs {
     fn request(&self, task: &str) -> RunRequest {
         RunRequest {
             task: task.to_owned(),
-            base_url: self.base_url.clone(),
-            model: self.model.clone(),
+            base_url: self.base_url.clone().unwrap_or_default(),
+            model: self.model.clone().unwrap_or_default(),
             no_tools: self.no_tools,
             limits: self.limits.clone(),
+            api_key: None,
         }
     }
 }
@@ -221,7 +246,10 @@ async fn eval(suite: PathBuf, target: f64, args: ModelArgs) -> Result<i32, Strin
             steps,
         });
     }
-    print!("{}", eval::table(&args.model, &results));
+    print!(
+        "{}",
+        eval::table(args.model.as_deref().unwrap_or("saved settings"), &results)
+    );
     Ok(i32::from(eval::pass_rate(&results) < target))
 }
 
@@ -255,7 +283,11 @@ impl daemon::Launch for Real {
 
 #[cfg(target_os = "linux")]
 async fn serve() -> Result<(), String> {
-    daemon::serve(&daemon::socket_path(), Real).await
+    let env = daemon::Env {
+        keys: Box::new(settings::Keyring),
+        settings_path: settings::path(),
+    };
+    daemon::serve(&daemon::socket_path(), Real, env).await
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -263,7 +295,7 @@ async fn serve() -> Result<(), String> {
     Err("no backend for this OS yet".into())
 }
 
-fn config_dir() -> PathBuf {
+pub(crate) fn config_dir() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
@@ -352,6 +384,51 @@ async fn probe(_: PathBuf, _: Option<Vec<String>>) -> Result<(), String> {
     Err("no backend for this OS yet".into())
 }
 
+async fn settings_cmd(action: Option<SettingsCmd>) -> Result<(), String> {
+    match action {
+        None => client::settings_show().await.map(|t| println!("{t}")),
+        Some(SettingsCmd::Set {
+            base_url,
+            model,
+            no_tools,
+        }) => {
+            client::settings_set(
+                serde_json::json!({ "base_url": base_url, "model": model, "no_tools": no_tools }),
+            )
+            .await
+        }
+        Some(SettingsCmd::SetKey) => {
+            let key = read_secret()?;
+            client::settings_set(serde_json::json!({ "api_key": key })).await?;
+            eprintln!("API key saved in the keyring");
+            Ok(())
+        }
+        Some(SettingsCmd::ClearKey) => {
+            client::settings_set(serde_json::json!({ "api_key": "" })).await
+        }
+        Some(SettingsCmd::Acknowledge) => client::settings_acknowledge().await,
+    }
+}
+
+/// The key comes from a hidden prompt on a terminal, or one line of standard input when piped.
+fn read_secret() -> Result<String, String> {
+    use std::io::IsTerminal;
+    let key = if std::io::stdin().is_terminal() {
+        rpassword::prompt_password("API key (hidden): ").map_err(|e| e.to_string())?
+    } else {
+        let mut line = String::new();
+        std::io::stdin()
+            .read_line(&mut line)
+            .map_err(|e| e.to_string())?;
+        line
+    };
+    let key = key.trim().to_owned();
+    if key.is_empty() {
+        return Err("no key given".into());
+    }
+    Ok(key)
+}
+
 fn main() -> ExitCode {
     let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
     let code = rt.block_on(real_main());
@@ -377,6 +454,7 @@ async fn real_main() -> ExitCode {
                 .map(|()| 0),
         ),
         Command::Daemon => finish("daemon", serve().await.map(|()| 0)),
+        Command::Settings { action } => finish("settings", settings_cmd(action).await.map(|()| 0)),
         Command::Stop => finish(
             "stop",
             client::stop()
