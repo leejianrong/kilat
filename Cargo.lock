@@ -841,6 +841,7 @@ dependencies = [
 name = "kilat"
 version = "0.0.1"
 dependencies = [
+ "base64",
  "clap",
  "kilat-core",
  "serde",

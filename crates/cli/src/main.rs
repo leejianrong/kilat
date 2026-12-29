@@ -10,6 +10,7 @@ use clap::{Parser, Subcommand};
 
 mod control;
 mod eval;
+mod report;
 use kilat_core::{
     Action, Budget, Computer, Confirmer, Event, Halt, InputAction, MouseButton, OpenAiConfig,
     OpenAiProvider, Proposal,
@@ -42,6 +43,15 @@ enum Command {
         task: String,
         #[command(flatten)]
         model: ModelArgs,
+    },
+    /// Write a self-contained HTML page for a session: task, outcome, and each step's screenshot, intent and action.
+    ///
+    /// SESSION is a session directory or id; the default is the newest. Prints the page's path.
+    Report {
+        session: Option<String>,
+        /// Where to write the page (default: report.html inside the session directory).
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     /// End the active `kilat run` (it exits with code 2). Never goes through the model.
     Stop,
@@ -351,6 +361,13 @@ async fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
+        Command::Report { session, out } => finish(
+            "report",
+            report::find_session(&state_dir(), session.as_deref())
+                .and_then(|dir| report::write(&dir, out))
+                .map(|p| println!("{}", p.display()))
+                .map(|()| 0),
+        ),
         Command::Stop => finish(
             "stop",
             control::stop()
