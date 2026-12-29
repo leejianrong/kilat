@@ -3,10 +3,27 @@
   "productName": "Kilat",
   "version": "0.0.1",
   "identifier": "dev.kilat.app",
-  "build": { "frontendDist": "./ui" },
-  "app": {
-    "windows": [{ "title": "Kilat", "width": 520, "height": 720 }],
-    "security": { "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'" }
+  "build": {
+    "frontendDist": "./ui"
   },
-  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+  "app": {
+    "windows": [
+      {
+        "title": "Kilat",
+        "width": 520,
+        "height": 720,
+        "label": "main"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+    },
+    "withGlobalTauri": true
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/icon.png"
+    ]
+  }
 }

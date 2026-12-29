@@ -1,1 +1,33 @@
-<!doctype html><meta charset=utf-8><title>Kilat</title><h1>Kilat</h1>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kilat</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Kilat</h1>
+  <span id="state" role="status">connecting…</span>
+</header>
+<form id="task-form">
+  <input id="task" autocomplete="off" placeholder="What should Kilat do?" aria-label="Task">
+  <button id="start" type="submit">Start</button>
+  <button id="stop" type="button" disabled>Stop</button>
+</form>
+<p id="notice" hidden></p>
+<ol id="steps" aria-live="polite"></ol>
+<dialog id="confirm">
+  <h2>Allow this action?</h2>
+  <p id="confirm-intent"></p>
+  <p id="confirm-action" class="mono"></p>
+  <p id="confirm-reason" class="muted"></p>
+  <div class="row">
+    <button id="deny" autofocus>Deny</button>
+    <button id="allow">Allow</button>
+  </div>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

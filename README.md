@@ -63,6 +63,8 @@ without tool calling. Run `kilat install-shortcut` once to bind Ctrl+Alt+K to `k
 
 `kilat run`, `kilat eval` and `kilat stop` are clients of a background daemon (`kilat daemon`, `docs/api.md`): the first run starts it if none is running (its log is `~/.local/state/kilat/daemon.log`), it serves one session at a time over a Unix socket, and a run keeps going if you close its terminal, so `kilat stop` still reaches it. `make testenv-daemon` exercises the API in the container.
 
+The desktop app (`app/`, Tauri; build notes in CONTRIBUTING) is a window and tray icon over the same API: a task field, the live steps with screenshots, an always-visible Stop and a confirm dialog. It starts the daemon if none is running. It is not packaged yet, and it needs a model set first (`kilat settings set`).
+
 `kilat report` turns the newest session (or one you name) into a single HTML page with every screenshot, intent and action, written next to the trace and printed; it contains the screenshots, so treat it like them.
 
 `kilat eval suite.json` runs a list of tasks, each with a shell check, and prints a pass/fail table; `make testenv-eval` runs the
