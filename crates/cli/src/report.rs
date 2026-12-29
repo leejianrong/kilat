@@ -89,6 +89,14 @@ pub fn render(trace: &str, jpeg: impl Fn(u64) -> Option<Vec<u8>>) -> String {
                     esc(text(h, "detail"))
                 );
             }
+            "usage" => {
+                let u = serde_json::from_value(ev["usage"].clone()).unwrap_or_default();
+                let _ = write!(
+                    body,
+                    "<p class=\"note\">Tokens: {}.</p>",
+                    esc(&crate::eval::tokens(&u))
+                );
+            }
             _ => {}
         }
     }
@@ -150,6 +158,7 @@ mod tests {
 {"kind":"confirming","step":2,"intent":"delete it","risk":"destructive","reason":"destructive"}
 {"kind":"answered","step":2,"allowed":false}
 {"kind":"halted","step":2,"halt":{"halt":"done","detail":"ok & done"}}
+{"kind":"usage","usage":{"requests":3,"prompt_tokens":12300,"completion_tokens":400,"unreported":0}}
 "#;
 
     #[test]
@@ -161,6 +170,7 @@ mod tests {
         assert!(html.contains("Step 1") && html.contains("Step 2"));
         assert!(html.contains("Person denied it"));
         assert!(html.contains("Ended: done ok &amp; done"));
+        assert!(html.contains("Tokens: 12.3k in / 0.4k out"));
         assert!(html.contains("&quot;action&quot;:&quot;click&quot;"));
     }
 

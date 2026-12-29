@@ -7,7 +7,7 @@ use std::fmt::Write;
 use std::path::Path;
 use std::process::Command;
 
-use kilat_core::Halt;
+use kilat_core::{Halt, Usage};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -25,6 +25,7 @@ pub struct Result {
     pub passed: bool,
     pub halt: Halt,
     pub steps: u32,
+    pub usage: Usage,
 }
 
 pub fn load(path: &Path) -> std::result::Result<Vec<Task>, String> {
@@ -51,6 +52,20 @@ pub fn pass_rate(results: &[Result]) -> f64 {
     passed as f64 / results.len().max(1) as f64
 }
 
+/// `12.3k in / 0.4k out`, with a note when the endpoint left some replies without a usage block.
+pub fn tokens(u: &Usage) -> String {
+    let k = |n: u64| format!("{:.1}k", n as f64 / 1000.0);
+    let mut s = format!("{} in / {} out", k(u.prompt_tokens), k(u.completion_tokens));
+    if u.unreported > 0 {
+        let _ = write!(
+            s,
+            " ({} of {} replies reported no usage)",
+            u.unreported, u.requests
+        );
+    }
+    s
+}
+
 pub fn table(model: &str, results: &[Result]) -> String {
     let mut out = format!("model: {model}\n");
     for r in results {
@@ -62,8 +77,19 @@ pub fn table(model: &str, results: &[Result]) -> String {
             Halt::Stopped => "stopped",
         };
         let mark = if r.passed { "PASS" } else { "FAIL" };
-        let _ = writeln!(out, "{mark}  {:<24} {halt}, {} steps", r.id, r.steps);
+        let _ = writeln!(
+            out,
+            "{mark}  {:<24} {halt}, {} steps, {}",
+            r.id,
+            r.steps,
+            tokens(&r.usage)
+        );
     }
+    let mut total = Usage::default();
+    for r in results {
+        total += r.usage;
+    }
+    let _ = writeln!(out, "total: {}", tokens(&total));
     let passed = results.iter().filter(|r| r.passed).count();
     let _ = writeln!(
         out,
@@ -84,6 +110,12 @@ mod tests {
             passed,
             halt,
             steps: 4,
+            usage: Usage {
+                requests: 3,
+                prompt_tokens: 12_300,
+                completion_tokens: 400,
+                unreported: 0,
+            },
         }
     }
 
@@ -96,7 +128,16 @@ mod tests {
         assert_eq!(pass_rate(&rs), 0.5);
         let t = table("m", &rs);
         assert!(t.contains("PASS  a") && t.contains("FAIL  b") && t.contains("out of steps"));
+        assert!(t.contains("4 steps, 12.3k in / 0.4k out"), "{t}");
+        assert!(t.contains("total: 24.6k in / 0.8k out"), "{t}");
         assert!(t.ends_with("passed 1/2 (50%)\n"), "{t}");
+        assert!(tokens(&Usage {
+            requests: 2,
+            prompt_tokens: 10,
+            completion_tokens: 1,
+            unreported: 1
+        })
+        .ends_with("(1 of 2 replies reported no usage)"));
     }
 
     #[test]

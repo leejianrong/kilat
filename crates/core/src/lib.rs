@@ -16,5 +16,6 @@ pub use action::{Action, ActionError, Proposal, Risk, Step};
 pub use agent::{run, Budget, Confirmer, Event, Halt, Outcome};
 pub use computer::{Computer, ComputerError, Frame, InputAction, MouseButton};
 pub use provider::{
-    Message, OpenAiConfig, OpenAiProvider, Part, Provider, ProviderError, Role, Verdict,
+    Message, OpenAiConfig, OpenAiProvider, Part, Provider, ProviderError, Role, Usage, UsageMeter,
+    Verdict,
 };

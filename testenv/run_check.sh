@@ -18,4 +18,6 @@ sleep 1
 got=$(tr -d '\n' < /tmp/sink.txt)
 lines=$(cat /tmp/state/kilat/sessions/*/trace.jsonl | wc -l)
 cat /tmp/err.txt
-if [[ $rc -eq 0 && "$got" == *"kilat was here"* && $lines -eq 8 && $(ls /tmp/state/kilat/sessions/*/step-*.jpg | wc -l) -eq 3 ]]; then echo "run ok"; else echo "run FAIL: rc=$rc sink='$got' trace_lines=$lines"; exit 1; fi
+last=$(tail -1 /tmp/state/kilat/sessions/*/trace.jsonl)
+usage_ok=0; [[ "$last" == *'"prompt_tokens":4000'* && "$last" == *'"completion_tokens":40'* && "$last" == *'"requests":4'* ]] && usage_ok=1
+if [[ $usage_ok -eq 1 && $rc -eq 0 && "$got" == *"kilat was here"* && $lines -eq 9 && $(ls /tmp/state/kilat/sessions/*/step-*.jpg | wc -l) -eq 3 ]]; then echo "run ok"; else echo "run FAIL: rc=$rc sink='$got' trace_lines=$lines"; exit 1; fi
