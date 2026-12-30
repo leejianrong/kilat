@@ -188,3 +188,31 @@ More Windows challenges:
 - *Cross-compiling `kilat.exe` from Linux failed* (zig as linker, no mingw: missing `libpthread`/`msvcrt` import libraries), so
   CI builds it.
 
+### The Windows app suite, scaling and scrolling (KIL-39, KIL-40)
+
+`make win-eval EXE=/path/to/kilat.exe` runs `testenv/suite-windows.json` (Calculator, File Explorer, Settings, Edge) in the
+guest: a fake-model baseline that must score 0/4, then an oracle (setup, solve without a model, check) that must pass 4/4.
+`kilat eval` runs each setup and check in PowerShell on Windows (`testenv/win_suite.ps1`; Edge is served by
+`testenv/win_httpd.ps1`). Result on Windows 11 build 26300: baseline 0/4, oracle 4/4, with real screenshots reaching the
+fake model through the daemon and the cua-driver adapter.
+
+Display scaling: the guest was set to 125% and 150% (registry `LogPixels` and `AppliedDPI` under `HKCU`, then a cold boot).
+The driver reports true screen pixels, so the frame and the screen are the same size (1280x800) and a click at a position
+read off the frame lands there: at both scales `kilat probe --act` on Notepad's Edit menu opened it, and a drag selected the
+text it crossed. Not tested: a second monitor (the adapter captures and clicks the primary display only), mixed-DPI
+monitors, and scaling above 150%.
+
+More Windows challenges:
+- *A scroll of 30 or 100 notches moved Notepad by one* (3 lines). Ten separate one-notch calls moved it 33 lines, so the
+  adapter sends one call per notch (up to 30 per action).
+- *`kilat run` hung forever inside a PowerShell pipeline.* The auto-started daemon inherited the pipe the script read our
+  output from, so the pipe never closed. The client now takes its own stdout and stderr out of inheritance while it
+  starts the daemon (`client.rs`, `PrivateStdio`).
+- *Console windows steal the keyboard focus.* `kilat eval` runs its checks with `CREATE_NO_WINDOW`, and so does the
+  adapter when it starts `cua-driver`.
+- *`vm-win.sh gui` returned the previous run's output* when an earlier run was still alive and held the output file. Each
+  run now writes `gui-<id>.txt` and `gui-<id>.done`.
+- *A daemon from an earlier run keeps `kilat.exe` locked, so `push` fails.* The suite runner stops `kilat.exe` and
+  `cua-driver.exe` in the guest first.
+- *The first key chord after a snapshot restore is sometimes lost.* `gui` retries are cheap; press `esc` and run it again.
+

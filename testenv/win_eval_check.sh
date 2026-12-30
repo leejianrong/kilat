@@ -7,6 +7,7 @@ set -u
 cd "$(dirname "$0")"
 V=./vm-win.sh
 exe=${1:?usage: win_eval_check.sh PATH/TO/kilat.exe}
+$V ssh 'taskkill /f /im kilat.exe /im cua-driver.exe' >/dev/null 2>&1 # a daemon from an earlier run locks the exe
 $V push "$exe" C:/cua/ && $V push suite-windows.json C:/cua/ && $V push win_suite.ps1 C:/cua/ && $V push win_httpd.ps1 C:/cua/ || exit 1
 python3 fake_model.py 8099 >/tmp/win-fake-model.log 2>&1 & FAKE=$!
 trap 'kill $FAKE 2>/dev/null' EXIT

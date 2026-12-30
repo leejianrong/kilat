@@ -176,14 +176,15 @@ PY
   ;;
 gui) shift # gui CMD: run a PowerShell command hidden in the logged-in desktop session and print its output. ssh runs in
   # session 0, which cannot see the screen, and a visible console would take the keyboard focus from the app under test.
-  tmp=$(mktemp); printf '& { %s } *> C:\\cua\\gui.txt\r\n"x" > C:\\cua\\gui.done\r\n' "$*" >"$tmp"
-  "${SSH[@]}" 'del C:\cua\gui.done C:\cua\gui.txt 2>nul' || true
+  # Each run has its own output files, so a slow earlier run can never be mistaken for this one.
+  id=$RANDOM$RANDOM; tmp=$(mktemp)
+  printf '& { %s } *> C:\\cua\\gui-%s.txt\r\n"x" > C:\\cua\\gui-%s.done\r\n' "$*" "$id" "$id" >"$tmp"
   "$0" push "$tmp" C:/cua/gui.ps1; rm -f "$tmp"
   key meta_l r; sleep 1
   "$0" type 'powershell -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File C:\cua\gui.ps1'
   sleep 1; key ret
-  for _ in $(seq 1 120); do "${SSH[@]}" 'if exist C:\cua\gui.done echo ok' 2>/dev/null | grep -q ok && break; sleep 1; done
-  "${SSH[@]}" 'type C:\cua\gui.txt' ;;
+  for _ in $(seq 1 300); do "${SSH[@]}" "if exist C:\\cua\\gui-$id.done echo ok" 2>/dev/null | grep -q ok && break; sleep 1; done
+  "${SSH[@]}" "type C:\\cua\\gui-$id.txt & del C:\\cua\\gui-$id.txt C:\\cua\\gui-$id.done" ;;
 click) # left click at guest pixel X Y (screen is 1280x800), as hardware input from outside the guest
   qmp input-send-event "{\"events\":[{\"type\":\"abs\",\"data\":{\"axis\":\"x\",\"value\":$((${2:?X} * 32767 / 1279))}},{\"type\":\"abs\",\"data\":{\"axis\":\"y\",\"value\":$((${3:?Y} * 32767 / 799))}}]}" >/dev/null
   sleep 0.3

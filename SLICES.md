@@ -186,7 +186,7 @@ labelled like send, delete, or pay.
 
 ## V6: Windows 11 backend
 
-**Status:** in progress (KIL-E6). The daemon transport is a named pipe and CI builds and tests the whole workspace on Windows (KIL-48, KIL-35); capture and input work through a `cua-driver mcp` adapter (KIL-36, 37, 38 done; verified with `kilat probe --act` on a Windows 11 VM). Left: DPI and multi-monitor checks (KIL-39), the Windows suite (KIL-40), installer and Credential Manager (KIL-41).
+**Status:** in progress (KIL-E6). The daemon transport is a named pipe and CI builds and tests the whole workspace on Windows (KIL-48, KIL-35); capture and input work through a `cua-driver mcp` adapter (KIL-36 to KIL-40 done: `make win-eval` scores baseline 0/4 and oracle 4/4 on a Windows 11 VM; clicks verified at 100, 125 and 150% scaling). Left: second monitor, installer and Credential Manager (KIL-41), a real-model run (KIL-49).
 
 **Delivers:** R1 (Windows)
 

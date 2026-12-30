@@ -109,4 +109,7 @@ win-up: ## Windows 11 VM: resume the snapshot (first time: testenv/vm-win.sh ins
 win-down: ## shut the Windows VM down
 	testenv/vm-win.sh down
 
-.PHONY: bench-test bench-setup bench-capture bench bench-report help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-down vm-record win-up win-down
+win-eval: ## Windows suite on the VM: fake-model baseline 0/4, then oracle 4/4. make win-eval EXE=path/to/kilat.exe (from CI's kilat-windows artifact)
+	testenv/win_eval_check.sh $(EXE)
+
+.PHONY: bench-test bench-setup bench-capture bench bench-report help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-down vm-record win-up win-down win-eval
