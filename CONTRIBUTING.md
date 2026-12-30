@@ -18,6 +18,8 @@ One time, on Ubuntu 24.04: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev 
 libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev`, and `cargo install
 tauri-cli --version "^2" --locked`. Then `cd app && cargo build` (about 2 minutes cold) and `cargo run`.
 
+`make app-demo` does all of that with a scripted fake model and an isolated config, and leaves screenshots of the idle, typed and running states in `dist/app-demo/` (`KEEP=1` keeps the display up).
+
 Do not open it on a desktop you are working on to test it. Run it on a private Xvfb and look with `kilat probe`:
 `Xvfb :98 -screen 0 1280x800x24 &`, then `DISPLAY=:98 GDK_BACKEND=x11 app/target/debug/kilat-app &` and
 `DISPLAY=:98 XDG_SESSION_TYPE=x11 kilat probe --out /tmp/app.jpg`.
