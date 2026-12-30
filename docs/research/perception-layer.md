@@ -116,3 +116,31 @@ Test: OCR on a fixture screenshot returns known strings with sane boxes; marks d
 **PS4: Measurement run and Windows/macOS ports.** Run the plan in plan.md section 5 in the KVM VM; then `TreePerceiver` for UIA and AX behind the same trait.
 Demo: results table (screenshot, text, hybrid; strong, weak, text-only model) committed to docs; decision on the experimental label.
 Test: the suite harness takes `--perceiver` and records tokens and failed-action counts; UIA/AX each get a smoke test on their own runner or VM.
+
+---
+
+## Kilat-owned screen describer ("Kilat Eyes"), research 2026-12-30
+
+Decision from Jian: any text-only LLM must work, Kilat ships the vision part itself, hosted for users and with a local build. No local GPU; RunPod GPUs can be rented (ask first). All items below come from web search by research agents; licences and scores are unverified until each model card is read, and no CPU latency was found for any candidate.
+
+**Finding that shapes the design.** GUI grounding models (Holo2, UI-Venus, GUI-Owl, UI-TARS, Qwen3.5/3-VL) take an instruction and return a point or box. They do not list every element. Only OmniParser-style pipelines enumerate. So the describer is two stages:
+
+1. **Enumerate** (cheap, CPU): AT-SPI/UIA tree when it has enough elements, otherwise a detector (`icon_detect_v3`, MIT; never the original AGPL `icon_detect`) plus RapidOCR / PP-OCRv5 (Apache-2.0, ONNX). Output: boxes and text.
+2. **Understand** (VLM): captions icons, writes a short screen description, and grounds a target the planner names ("the Save button"). Pixel coordinates come from the screenshot, so the Wayland window-origin problem (PS0) does not apply to this path.
+
+**Candidates (Apache-2.0 or MIT unless noted, scores are ScreenSpot-Pro from cards or papers).** Qwen3.5-2B 54.5, Qwen3-VL-4B 59.5, UI-Venus-1.5-2B 57.7, Holo2-4B 57.2 (from a Thinking base, may emit long reasoning), Holo2-8B 58.9, GUI-Owl-1.5-2B (MIT). Avoid: Holo2-30B/235B (non-commercial), Holo1.5-3B and anything on Qwen2.5-VL-3B/72B (Qwen research licence), original OmniParser `icon_detect` (AGPL). To host for quality: UI-Venus-2 9B/27B (73-74) if its weight licence turns out to be open; not stated in the paper.
+
+**Training data.** Best fit: GroundCUA (MIT, 56K desktop screenshots, 3.56M boxes) and OS-Atlas-data (Apache-2.0 per card; Windows, Linux, macOS). Avoid UGround Data-Box (CC-BY-NC-SA) and ScreenRef (non-commercial). Rico, SeeClick, OmniAct licences not found. Synthetic data is an established approach (OS-Atlas toolkit, GroundGUI): screenshots plus AT-SPI (Linux) or UIA (Windows) boxes, VLM-written labels, a second model to verify. Our PS0 result matters here: AT-SPI boxes on Wayland need a window origin, or Xorg can be used for data generation.
+
+**Cost (estimates, unverified).** RunPod list prices: A100 80GB $2.09-2.19/h, H100 $2.89-4.39/h, L40S $1.09/h, 4090 $0.89/h; serverless is dearer per hour. LoRA pilot on a 2-4B model: about $100-600. First usable model, with several iterations: about $500-3K plus labelling calls. Hosting: about $1.60 per 1,000 screenshots on serverless L40S if one takes 3 s of GPU; an idle always-on L40S is about $785 a month, so serverless wins below roughly 30% utilisation. Cold starts are billed and ranged from seconds to minutes in reports.
+
+**Local CPU.** llama.cpp (MIT, multimodal via mtmd) as a sidecar is the simplest; mistral.rs (MIT) is the Rust-native option. A Qwen2.5-VL-3B Q4 needs about 3.3 GB of RAM. "A few seconds per screenshot" is not proven: the nearest data points are 4-16 s for a 60 MB detector+OCR pipeline (Saccade, per its card) and tens of seconds to minutes for a full VLM, a guess. Benchmark before promising anything.
+
+**Proposed slices.**
+- **D0 (free, 1 day):** CPU benchmark on this box: `icon_detect_v3` + RapidOCR, and a Q4 2B VLM via llama.cpp, on 1080p screenshots. Decides what "local" can mean.
+- **D1:** `Perceiver` that returns the element list from detector+OCR+VLM, behind the same trait as the tree; works with a second OpenAI-compatible endpoint first. Compare on the app suite: text LLM + describer against a vision LLM alone (needs KIL-49).
+- **D2:** data: GroundCUA + OS-Atlas desktop + synthetic Linux set from the container and VM.
+- **D3 (spend, ask first):** LoRA pilot on a Qwen3.5/Qwen3-VL 2-4B base, $100-300; score on ScreenSpot-Pro and our own held-out screens.
+- **D4:** host it (RunPod serverless, baked image) and ship the GGUF + ONNX local build.
+
+**Verify first:** each base model and dataset licence on its own card; CPU latency; output-format length (50 vs 300 elements); whether describer + text planner beats a vision model alone.
