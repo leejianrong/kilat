@@ -100,4 +100,10 @@ vm-eval: build ## V2: app eval suite on the VM (Calculator, Files, Settings, Fir
 vm-down: ## shut the VM down
 	testenv/vm.sh down
 
-.PHONY: bench-test bench-setup bench-capture bench bench-report help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-down
+win-up: ## Windows 11 VM: resume the snapshot (first time: testenv/vm-win.sh install ISO, then up, then snapshot)
+	testenv/vm-win.sh up warm
+
+win-down: ## shut the Windows VM down
+	testenv/vm-win.sh down
+
+.PHONY: bench-test bench-setup bench-capture bench bench-report help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-down win-up win-down
