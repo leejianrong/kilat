@@ -1,6 +1,7 @@
 // Copyright 2026 Kilat contributors
 // SPDX-License-Identifier: Apache-2.0
 
+pub mod cua;
 #[cfg(all(target_os = "linux", feature = "wayland"))]
 pub mod gnome_wayland;
 #[cfg(target_os = "linux")]
@@ -9,20 +10,22 @@ mod pixels;
 pub mod x11;
 
 /// An opened backend. `Computer` uses async fns in a trait, so it is not object safe; this enum stands in for a box.
-#[cfg(target_os = "linux")]
 pub enum Screen {
-    #[cfg(feature = "wayland")]
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
     Wayland(gnome_wayland::GnomeWayland),
+    #[cfg(target_os = "linux")]
     X11(Box<x11::X11>),
+    Cua(Box<cua::CuaProcess>),
 }
 
-#[cfg(target_os = "linux")]
 impl crate::computer::Computer for Screen {
     async fn capture(&mut self) -> Result<crate::computer::Frame, crate::computer::ComputerError> {
         match self {
-            #[cfg(feature = "wayland")]
+            #[cfg(all(target_os = "linux", feature = "wayland"))]
             Screen::Wayland(c) => c.capture().await,
+            #[cfg(target_os = "linux")]
             Screen::X11(c) => c.capture().await,
+            Screen::Cua(c) => c.capture().await,
         }
     }
 
@@ -31,9 +34,11 @@ impl crate::computer::Computer for Screen {
         a: &crate::computer::InputAction,
     ) -> Result<(), crate::computer::ComputerError> {
         match self {
-            #[cfg(feature = "wayland")]
+            #[cfg(all(target_os = "linux", feature = "wayland"))]
             Screen::Wayland(c) => c.perform(a).await,
+            #[cfg(target_os = "linux")]
             Screen::X11(c) => c.perform(a).await,
+            Screen::Cua(c) => c.perform(a).await,
         }
     }
 }
@@ -43,6 +48,8 @@ impl crate::computer::Computer for Screen {
 pub enum Kind {
     GnomeWayland,
     X11,
+    /// Windows: the `cua-driver` process (`cua.rs`).
+    CuaDriver,
 }
 
 /// The session the process runs in: `XDG_SESSION_TYPE` when it names a desktop, else Wayland if a Wayland display is
@@ -73,7 +80,8 @@ pub fn choose(os: &str, session: Option<&str>) -> Result<Kind, String> {
         ("linux", Some("x11")) => Ok(Kind::X11),
         ("linux", Some(other)) => Err(format!("session type `{other}` is not a graphical session Kilat can drive; log in to a Wayland or X11 desktop")),
         ("linux", None) => Err("no graphical session found (XDG_SESSION_TYPE and WAYLAND_DISPLAY are unset); run from inside a desktop session".into()),
-        ("windows" | "macos", _) => Err(format!("the {os} backend is not built yet (slices V6 and V7)")),
+        ("windows", _) => Ok(Kind::CuaDriver),
+        ("macos", _) => Err("the macos backend is not built yet (slice V7)".into()),
         (other, _) => Err(format!("{other} is not supported")),
     }
 }
@@ -111,7 +119,7 @@ mod tests {
         assert_eq!(choose("linux", Some("x11")), Ok(Kind::X11));
         assert!(reason("linux", Some("tty")).contains("`tty`"));
         assert!(reason("linux", None).contains("no graphical session"));
-        assert!(reason("windows", None).contains("windows backend"));
+        assert_eq!(choose("windows", None), Ok(Kind::CuaDriver));
         assert!(reason("macos", Some("aqua")).contains("macos backend"));
         assert!(reason("freebsd", None).contains("freebsd is not supported"));
     }

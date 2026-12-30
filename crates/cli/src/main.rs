@@ -276,10 +276,10 @@ async fn eval(suite: PathBuf, target: f64, args: ModelArgs) -> Result<i32, Strin
 }
 
 /// Opens the computer for each session and closes it after, so the screen-share indicator is off between runs.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 struct Real;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl daemon::Launch for Real {
     fn launch(&self, req: RunRequest, s: std::sync::Arc<daemon::Session>) -> daemon::Job {
         Box::pin(async move {
@@ -305,7 +305,7 @@ impl daemon::Launch for Real {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 async fn serve() -> Result<(), String> {
     let env = daemon::Env {
         keys: Box::new(settings::Keyring),
@@ -314,12 +314,12 @@ async fn serve() -> Result<(), String> {
     daemon::serve(&daemon::socket_path(), Real, env).await
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 fn unsupported() -> String {
     kilat_core::backends::choose(std::env::consts::OS, None).unwrap_err()
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 async fn serve() -> Result<(), String> {
     Err(unsupported())
 }
@@ -328,23 +328,28 @@ pub(crate) fn config_dir() -> PathBuf {
     user_dir("XDG_CONFIG_HOME", "APPDATA", ".config")
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 async fn open_computer() -> Result<kilat_core::backends::Screen, String> {
     use kilat_core::backends::{Kind, Screen};
 
-    match kilat_core::backends::choose(
+    let kind = kilat_core::backends::choose(
         std::env::consts::OS,
         kilat_core::backends::current_session().as_deref(),
-    )? {
-        #[cfg(feature = "wayland")]
+    )?;
+    match kind {
+        Kind::CuaDriver => kilat_core::backends::cua::CuaDriver::spawn()
+            .await
+            .map(|c| Screen::Cua(Box::new(c)))
+            .map_err(|e| e.to_string()),
+        #[cfg(all(target_os = "linux", feature = "wayland"))]
         Kind::GnomeWayland => open_wayland().await.map(Screen::Wayland),
-        #[cfg(not(feature = "wayland"))]
-        Kind::GnomeWayland => {
-            Err("this build has no Wayland support; rebuild with the `wayland` feature".into())
-        }
+        #[cfg(target_os = "linux")]
         Kind::X11 => kilat_core::backends::x11::X11::open()
             .map(|c| Screen::X11(Box::new(c)))
             .map_err(|e| e.to_string()),
+        #[allow(unreachable_patterns)]
+        // a build without Wayland, or a non-Linux OS, cannot open these
+        _ => Err(format!("this build cannot open the {kind:?} backend")),
     }
 }
 
@@ -374,7 +379,7 @@ async fn open_wayland() -> Result<kilat_core::backends::gnome_wayland::GnomeWayl
     Ok(pc)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 async fn probe(
     out: PathBuf,
     act: Option<Vec<String>>,
@@ -443,7 +448,7 @@ async fn probe(
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 async fn probe(_: PathBuf, _: Option<Vec<String>>, _: Option<Vec<u32>>) -> Result<(), String> {
     Err(unsupported())
 }
