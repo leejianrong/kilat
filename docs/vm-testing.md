@@ -216,3 +216,10 @@ More Windows challenges:
   `cua-driver.exe` in the guest first.
 - *The first key chord after a snapshot restore is sometimes lost.* `gui` retries are cheap; press `esc` and run it again.
 
+### Watching a VM
+
+Both guests run headless. `VNC=1 testenv/vm.sh up` (or `testenv/vm-win.sh up`) also serves the guest screen to a VNC
+viewer on `127.0.0.1:5901` (Ubuntu) or `127.0.0.1:5902` (Windows), reachable only from this machine. A viewer window is
+separate from your desktop, but a click or key typed into it reaches the guest, so look with it rather than driving a
+test. It has to be set on the boot: a running VM has to be shut down and started again. `shot FILE.png` still works.
+
