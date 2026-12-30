@@ -94,6 +94,8 @@ async fn ensure_daemon() -> Result<(), String> {
     std::os::unix::process::CommandExt::process_group(&mut daemon, 0);
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut daemon, 0x0000_0208); // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    #[cfg(windows)]
+    let _private = PrivateStdio::new();
     daemon
         .spawn()
         .map_err(|e| format!("could not start the daemon: {e}"))?;
@@ -108,6 +110,48 @@ async fn ensure_daemon() -> Result<(), String> {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     Err("the daemon did not start in 10 seconds; see its log".into())
+}
+
+/// Keeps our own stdout and stderr out of the daemon. On Windows a child inherits every inheritable handle, so one that
+/// outlives us would hold open the pipe a script reads our output from, and `kilat run | ...` would never see the end.
+/// The flag is put back when this is dropped.
+#[cfg(windows)]
+struct PrivateStdio(Vec<(windows_sys::Win32::Foundation::HANDLE, u32)>);
+
+#[cfg(windows)]
+impl PrivateStdio {
+    fn new() -> Self {
+        use windows_sys::Win32::Foundation::{
+            GetHandleInformation, SetHandleInformation, HANDLE_FLAG_INHERIT,
+        };
+        use windows_sys::Win32::System::Console::{
+            GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
+        };
+        let mut saved = Vec::new();
+        for which in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            // SAFETY: plain handle queries and flag changes on this process's own standard handles.
+            unsafe {
+                let h = GetStdHandle(which);
+                let mut flags = 0;
+                if !h.is_null() && GetHandleInformation(h, &mut flags) != 0 {
+                    SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+                    saved.push((h, flags & HANDLE_FLAG_INHERIT));
+                }
+            }
+        }
+        PrivateStdio(saved)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for PrivateStdio {
+    fn drop(&mut self) {
+        use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+        for (h, flag) in &self.0 {
+            // SAFETY: restores the flag read in `new` on the same handle.
+            unsafe { SetHandleInformation(*h, HANDLE_FLAG_INHERIT, *flag) };
+        }
+    }
 }
 
 /// Asks on the terminal and sends the answer. Anything but y or yes, including end of input, is a no.

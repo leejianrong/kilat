@@ -36,14 +36,19 @@ impl CuaProcess {
     /// Starts `cua-driver mcp` (`$KILAT_CUA_DRIVER`, else `cua-driver` on PATH) with its telemetry off.
     pub async fn spawn() -> Result<Self, ComputerError> {
         let exe = std::env::var("KILAT_CUA_DRIVER").unwrap_or_else(|_| "cua-driver".into());
-        let mut child = Command::new(&exe)
+        let mut child = Command::new(&exe);
+        child
             .arg("mcp")
             .env("CUA_TELEMETRY", "0")
             .env("DO_NOT_TRACK", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .kill_on_drop(true)
+            .kill_on_drop(true);
+        // The daemon that hosts this has no console; without the flag Windows gives the driver a visible one.
+        #[cfg(windows)]
+        child.creation_flags(0x0800_0000);
+        let mut child = child
             .spawn()
             .map_err(|e| {
                 ComputerError::Unsupported(format!(
@@ -142,7 +147,12 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> CuaDriver<R, W> {
     }
 }
 
-/// The tool and arguments for one action, in the screen pixels of `get_desktop_state`.
+/// The most wheel notches one scroll action sends.
+const MAX_SCROLL_STEPS: u32 = 30;
+
+/// The tool and arguments for one action, in the screen pixels of `get_desktop_state`. A scroll is one notch: the
+/// driver's `amount` is not honoured past one per call (Notepad moved 3 lines for amount 30 and for 100), so `perform`
+/// repeats it.
 fn tool_call(action: &InputAction) -> Result<(&'static str, Value), ComputerError> {
     Ok(match action {
         InputAction::Click {
@@ -161,7 +171,7 @@ fn tool_call(action: &InputAction) -> Result<(&'static str, Value), ComputerErro
         ),
         InputAction::Scroll { x, y, steps } => (
             "scroll",
-            json!({"scope": "desktop", "x": x, "y": y, "amount": steps.unsigned_abs(),
+            json!({"scope": "desktop", "x": x, "y": y, "amount": 1,
                    "direction": if *steps >= 0 { "down" } else { "up" }}),
         ),
         InputAction::TypeText(text) => ("type_text", json!({"scope": "desktop", "text": text})),
@@ -253,7 +263,14 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Computer for CuaDriver<R, W> {
 
     async fn perform(&mut self, action: &InputAction) -> Result<(), ComputerError> {
         let (tool, args) = tool_call(action)?;
-        self.call(tool, args).await.map(|_| ())
+        let repeats = match action {
+            InputAction::Scroll { steps, .. } => steps.unsigned_abs().clamp(1, MAX_SCROLL_STEPS),
+            _ => 1,
+        };
+        for _ in 0..repeats {
+            self.call(tool, args.clone()).await?;
+        }
+        Ok(())
     }
 }
 
@@ -353,7 +370,12 @@ mod tests {
             (&json!("right"), &json!("desktop"), &json!("kilat"))
         );
         let s = &calls[1]["params"]["arguments"];
-        assert_eq!((&s["direction"], &s["amount"]), (&json!("up"), &json!(3)));
+        assert_eq!((&s["direction"], &s["amount"]), (&json!("up"), &json!(1)));
+        assert_eq!(
+            calls.len(),
+            1 + 3,
+            "a scroll of 3 steps is 3 one-notch calls"
+        );
         assert!(seen
             .iter()
             .any(|m| m["method"] == "notifications/initialized"));

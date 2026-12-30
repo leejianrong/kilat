@@ -23,7 +23,7 @@ base64 = "0.23.1"
 secret-service = { version = "6", default-features = false, features = ["rt-tokio", "crypto-rust"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Console"] }
 
 [dependencies.rpassword]
 version = "7"

@@ -252,7 +252,7 @@ async fn eval(suite: PathBuf, target: f64, args: ModelArgs) -> Result<i32, Strin
     let mut results = Vec::new();
     for t in &tasks {
         eprintln!("== {}", t.id);
-        eval::shell(t.setup.as_deref().unwrap_or("true"))?;
+        eval::shell(t.setup.as_deref().unwrap_or("exit 0"))?;
         let (halt, steps, usage) = client::run_session(&args.request(&t.task), &stop).await?;
         if halt == Halt::Stopped {
             eprintln!("stopped: the remaining tasks were not run");
