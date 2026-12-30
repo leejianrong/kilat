@@ -83,7 +83,7 @@ bench-capture: ## perception benchmarks: screenshots + AT-SPI ground truth from 
 	bench/capture.sh $(RES)
 
 bench: ## perception benchmarks: make bench ENGINE=rapidocr [THREADS="4 8"] [RUNS=3]; engines: null truth rapidocr yolo_onnx llamacpp
-	@for t in $(or $(THREADS),4); do $(BENCH_PY) bench/harness.py run $(or $(ENGINE),null) --threads $$t --runs $(or $(RUNS),3); done
+	@for t in $(or $(THREADS),4); do $(BENCH_PY) bench/harness.py run $(or $(ENGINE),null) --threads $$t --runs $(or $(RUNS),3) $(if $(TAG),--tag=$(TAG)); done
 
 bench-report: ## perception benchmarks: markdown table of every result plus the D0 verdict
 	$(BENCH_PY) bench/harness.py report

@@ -119,7 +119,7 @@ Test: the suite harness takes `--perceiver` and records tokens and failed-action
 
 ---
 
-## Kilat-owned screen describer ("Kilat Eyes"), research 2026-12-30
+## Kilat-owned screen describer ("Kilat Detect"), research 2026-12-30
 
 Decision from Jian: any text-only LLM must work, Kilat ships the vision part itself, hosted for users and with a local build. No local GPU; RunPod GPUs can be rented (ask first). All items below come from web search by research agents; licences and scores are unverified until each model card is read, and no CPU latency was found for any candidate.
 
@@ -137,10 +137,37 @@ Decision from Jian: any text-only LLM must work, Kilat ships the vision part its
 **Local CPU.** llama.cpp (MIT, multimodal via mtmd) as a sidecar is the simplest; mistral.rs (MIT) is the Rust-native option. A Qwen2.5-VL-3B Q4 needs about 3.3 GB of RAM. "A few seconds per screenshot" is not proven: the nearest data points are 4-16 s for a 60 MB detector+OCR pipeline (Saccade, per its card) and tens of seconds to minutes for a full VLM, a guess. Benchmark before promising anything.
 
 **Proposed slices.**
-- **D0 (free, 1 day):** CPU benchmark on this box: `icon_detect_v3` + RapidOCR, and a Q4 2B VLM via llama.cpp, on 1080p screenshots. Decides what "local" can mean.
+- **D0 (free, 1 day), done:** CPU benchmark of `icon_detect_v3` + RapidOCR and a Q4 2B VLM via llama.cpp, on 1080p screenshots. Results below.
 - **D1:** `Perceiver` that returns the element list from detector+OCR+VLM, behind the same trait as the tree; works with a second OpenAI-compatible endpoint first. Compare on the app suite: text LLM + describer against a vision LLM alone (needs KIL-49).
 - **D2:** data: GroundCUA + OS-Atlas desktop + synthetic Linux set from the container and VM.
 - **D3 (spend, ask first):** LoRA pilot on a Qwen3.5/Qwen3-VL 2-4B base, $100-300; score on ScreenSpot-Pro and our own held-out screens.
 - **D4:** host it (RunPod serverless, baked image) and ship the GGUF + ONNX local build.
 
 **Verify first:** each base model and dataset licence on its own card; CPU latency; output-format length (50 vs 300 elements); whether describer + text planner beats a vision model alone.
+
+### D0 results (2026-12-30, `bench/`, i7-10700 desktop, 4 threads unless stated)
+
+Method: 4 screenshots at 1920x1080 from the Ubuntu VM on Xorg (Calculator twice, Files, Firefox), AT-SPI ground truth with the window origin from the X server; one warm-up then 3 timed runs per screenshot, run pinned to N cores. See `bench/README.md`. Weights: `icon_detect_v3` (MIT, per its LICENSE file and card; TorchScript, exported by us to ONNX, 221 MB), RapidOCR (Apache-2.0, bundled models), Qwen3-VL-2B Instruct Q4_K_M + Q8 mmproj (Apache-2.0 per the official Qwen GGUF card) via llama.cpp b13808.
+
+| Piece | Setting | Median per screenshot | Peak RSS | Quality |
+|---|---|---|---|---|
+| RapidOCR | full 1080p frame, 2 / 4 / 8 threads | 1.04 / 0.90 / 0.83 s | 0.55 GB | 86% of on-screen label texts found |
+| `icon_detect_v3` ONNX | 1280 px, 4 threads | 3.05 s | 6.0 GB | 87% box recall |
+| same | 960 px | 1.63 s (1.84 s low-memory) | 3.6 GB (1.9 GB) | 87% |
+| same | 800 px, low-memory, 2 / 4 / 8 threads | 1.73 / 1.18 / 1.10 s | 1.4 GB | 87% |
+| same | 640 px | 0.70 s | 1.9 GB | 57% |
+| Qwen3-VL-2B Q4 (llama.cpp) | 1080p, 256 output tokens | 138 s total, 68 s image encode | n/m | not scored, output was junk |
+| same | about 1,000 image tokens | 2.7-8 s image encode, plus about 35 s model load per process | n/m | not scored |
+
+**Verdict by the rules set beforehand:** detector at 800 px plus OCR = about 2.0 s at 4 threads (2.7 s at 2 threads), under the 3 s line, so **the local tier can be the default** on a machine like this one. Memory is about 2 GB for both with low-memory mode. A typical laptop is slower; treat 2 s as 2-4 s.
+
+**Findings**
+- Detector recall is 87% at 800 px and no better at 960 or 1280, so resolution above 800 buys nothing here; 640 loses 30 points. The 87% is measured against AT-SPI boxes that run 4-8 px off, so it probably understates. It returns 50-64 boxes where AT-SPI lists 18-45 interactive elements, so it over-detects by about 1.4-2.8x; precision was not measured and matters for the planner.
+- OCR reads on-screen text well (86%, just under the 90% line, misses are fuzzy-match and tiny text) but **58% of named interactive elements have names that are not on screen** (Back, Close, Main Menu, toolbar icons). OCR cannot name them. That is the gap an icon classifier or the tree has to fill, and the strongest argument for training our own icon namer.
+- `icon_detect_v3` is a 57M-parameter YOLOv9-E and is slow for CPU. A small detector trained by us (the earlier plan) could be several times faster; this is the number to beat.
+- A VLM on CPU is not viable for listing a screen: 68 s to encode a full 1080p frame, minutes to decode a long element list. At about 1,000 image tokens it is 3-8 s plus decoding at roughly 15 tokens per second (inferred, not measured), so it only suits a short question about one named target, not enumeration. The model also needs the process kept alive; a cold start costs about 35 s.
+- llama.cpp warns Qwen-VL needs at least 1024 image tokens for grounding, which sets a floor on CPU cost.
+
+**Not measured:** detector precision, a VLM on a named-target question (accuracy and decode speed), laptop CPUs, Windows or macOS screens, themes and HiDPI. Four screenshots is a small sample.
+
+**What this changes in the plan:** D1 builds the local path as detector (800 px) + OCR + tree where present; the icon namer moves up as the missing piece (D2 data feeds it); the CPU VLM is dropped from the local tier except as an optional grounder; the VLM stays a hosted "Detect Pro" tier.

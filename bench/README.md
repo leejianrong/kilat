@@ -20,7 +20,7 @@ Engines (`bench/engines/NAME.py`, a class with `run(png) -> {"boxes", "texts"}`)
 
 How it measures: a run is pinned to the first N cores (`--threads`), one warm-up call, then R timed calls per screenshot;
 the table gives the median across screenshots. Box recall is the share of interactive elements matched at IoU 0.5;
-text recall is the share of element names found by exact or 0.8-similar match. Ground truth comes from AT-SPI on an Xorg
+label text recall is the share of non-interactive labels (text drawn on screen) found by exact or 0.8-similar match; "interactive names OCR misses" is the share of named buttons and links whose name is not on screen as text (icon-only controls such as Back or Close), the part a detector plus icon naming must cover. Ground truth comes from AT-SPI on an Xorg
 guest: GTK4 apps report screen origin 0,0 even there, so `truth.py` adds the window origin read from the X server
 (or trusts real screen coordinates where a toolkit gives them). Window extents run about 4 px off for GTK4.
 
