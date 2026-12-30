@@ -99,6 +99,8 @@ Build the tree path first (Linux AT-SPI, GNOME, then X11), behind the new `Perce
 Demo: a note saying which source of window origin works for GTK4, Firefox and Settings, and which slices need an extension.
 Test: a script in `testenv/` that prints element count, share with sane bounds, and fails under a threshold.
 
+**PS0 result (2026-12-30, GNOME Wayland VM, `testenv/atspi_extents.py`).** Window-relative extents are usable: Calculator, Files and Firefox report boxes that land on the real buttons within about 4 px (sampled at the centre of four Calculator buttons). Screen extents are not: every showing element in Calculator (96) and Files (261) reports origin 0,0. So id-based clicks need the window origin from another source (portal window screencast, a Shell extension, or screenshot matching), still untested and to be decided before PS1. Open: Settings never appeared in the tree in 10 s; Firefox exposed 48 of 215 elements as showing and its screen values were not uniformly 0,0; HiDPI untested (KIL-58).
+
 **PS1: `Perceiver` trait and id actions with a fake tree.** Add the trait, `Observation`/`Element`, `ScreenshotPerceiver` (current behaviour), and `id` targets in `Action` resolved by the executor. Stale or unknown id is a complaint turn.
 Demo: the existing fake-provider loop test clicks a fake "7" button by id and the trace shows the resolved pixel.
 Test: unit tests for resolve, unknown id, id plus x,y rejected, and unchanged screenshot behaviour.
