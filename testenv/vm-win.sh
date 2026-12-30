@@ -106,6 +106,7 @@ PS
 
 launch() { # launch [install|warm]: UEFI + TPM 2.0 guest; the install media is only attached for the first boots
   running && { echo "already running"; return 0; }
+  view=(-display none); [ -n "${VNC:-}" ] && view=(-display none -vnc 127.0.0.1:2) # VNC=1: watch on localhost:5902
   if [ -f "$D/swtpm.pid" ]; then kill "$(cat "$D/swtpm.pid")" 2>/dev/null || true; fi # a leftover TPM from a failed start
   rm -f "$D/qmp.sock" "$D/tpm.sock"
   mkdir -p "$D/tpm"
@@ -122,7 +123,7 @@ launch() { # launch [install|warm]: UEFI + TPM 2.0 guest; the install media is o
     -drive file="$D/disk.qcow2",if=none,id=hd0 -device ide-hd,drive=hd0,bus=ide.2,bootindex=2 \
     -chardev socket,id=tpm,path="$D/tpm.sock" -tpmdev emulator,id=tpm0,chardev=tpm -device tpm-tis,tpmdev=tpm0 \
     -nic user,model=e1000e,hostfwd=tcp:127.0.0.1:2223-:22 -device VGA -device qemu-xhci -device usb-tablet -device usb-kbd \
-    -display none -qmp unix:"$D/qmp.sock",server,nowait -pidfile "$D/qemu.pid" -daemonize "${media[@]}" "${load[@]}"
+    "${view[@]}" -qmp unix:"$D/qmp.sock",server,nowait -pidfile "$D/qemu.pid" -daemonize "${media[@]}" "${load[@]}"
 }
 
 ready() { "${SSH[@]}" 'if exist C:\kilat-provisioned echo ok' 2>/dev/null | grep -q ok; }

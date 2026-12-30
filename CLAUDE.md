@@ -20,6 +20,8 @@ keyboard. Rust workspace (`crates/core`, `crates/cli`). Design lives in `PLAN.md
   updates main and moves the card). Work the Pandan board KIL and move cards as you go.
 - Loop tests use a fake `Computer` and a fake provider. Real backends are checked by `kilat probe` and the container suite.
 - Perception (OCR, detector, small VLM) latency and recall: `bench/README.md` (`make bench-*`).
-- Tests that need real apps or a real login session run in a KVM VM: read `docs/vm-testing.md` first (`make vm-up`).
+- Tests that need real apps or a real login session run in a KVM VM (Ubuntu `make vm-up`, Windows 11 `make win-up`, then
+  `make vm-eval` / `make win-eval`): read `docs/vm-testing.md` first. `VNC=1` on either `up` lets a human watch on localhost.
+- `make app-demo` runs the Tauri app on a private Xvfb with a fake model; never open the app and press Start on the real desktop.
 - `testenv/README` explains the container and its helper scripts (they use Mutter's own D-Bus API, only to approve the
   portal dialog and take screenshots).

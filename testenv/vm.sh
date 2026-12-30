@@ -71,11 +71,13 @@ up) # `up cold` ignores the snapshot and boots from the disk
   running && { echo "already running"; exit 0; }
   [ -f "$D/disk.qcow2" ] || provision
   rm -f "$D/qmp.sock"
+  view=(-display none); [ -n "${VNC:-}" ] && view=(-display none -vnc 127.0.0.1:1) # VNC=1: watch on localhost:5901
   load=()
   if [ "${2:-}" != cold ] && qemu-img snapshot -l "$D/disk.qcow2" 2>/dev/null | grep -qw "$SNAP"; then load=(-loadvm "$SNAP"); fi
   qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m 6G \
     -drive file="$D/disk.qcow2",if=virtio -drive file="$D/seed.iso",if=virtio,format=raw,readonly=on \
-    -nic user,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-vga -device qemu-xhci -device usb-tablet -device usb-kbd -display none \
+    -nic user,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-vga -device qemu-xhci -device usb-tablet -device usb-kbd \
+    "${view[@]}" \
     -qmp unix:"$D/qmp.sock",server,nowait -pidfile "$D/qemu.pid" -daemonize "${load[@]}"
   for _ in $(seq 1 120); do # a cold first boot installs the desktop and reboots: allow ~20 min
     "${SSH[@]}" 'test -f /var/lib/kilat-provisioned && systemctl is-active -q gdm && loginctl list-sessions --no-legend | grep -q seat0' 2>/dev/null && break
