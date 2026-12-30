@@ -97,6 +97,9 @@ vm-snapshot: build ## one time after the first vm-up: approve screen sharing, th
 vm-eval: build ## V2: app eval suite on the VM (Calculator, Files, Settings, Firefox): fake-model baseline 0/4, oracle 4/4
 	testenv/vm_eval_check.sh
 
+vm-record: build ## replay the recorded Calculator run against a pinned semula image (make vm-record MODE=record to record anew)
+	testenv/vm_semula.sh $(or $(MODE),replay)
+
 vm-down: ## shut the VM down
 	testenv/vm.sh down
 
@@ -106,4 +109,4 @@ win-up: ## Windows 11 VM: resume the snapshot (first time: testenv/vm-win.sh ins
 win-down: ## shut the Windows VM down
 	testenv/vm-win.sh down
 
-.PHONY: bench-test bench-setup bench-capture bench bench-report help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-down win-up win-down
+.PHONY: bench-test bench-setup bench-capture bench bench-report help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-down vm-record win-up win-down
