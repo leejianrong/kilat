@@ -96,7 +96,7 @@ testenv/vm-win.sh install /path/to/Windows11.iso   # once, unattended, about 40 
 testenv/vm-win.sh up && testenv/vm-win.sh snapshot # then every day: make win-up (4 s), make win-down
 ```
 
-Helpers: `ssh [cmd]` (cmd.exe; user `kilat`, key only), `shot FILE.png` (the 1280x800 screen), `click X Y`, `key KEY...`
+Helpers: `gui CMD` (run a PowerShell command hidden in the desktop session and print its output; `ssh` cannot see the screen), `type TEXT`, `ssh [cmd]` (cmd.exe; user `kilat`, key only), `shot FILE.png` (the 1280x800 screen), `click X Y`, `key KEY...`
 (QEMU key names), `push FILE [DEST]`, `pull FILE [DEST]`, `reset` (deletes the disk, keeps the ISO link).
 
 Measured on the dev box with the retail client ISO, build 26300: install to desktop about 25 minutes, SSH ready about
@@ -158,4 +158,33 @@ Rules that keep it fast and safe: nothing here touches your own desktop or point
 - *cua-driver refuses callers from another session, and one-shot `call` loses element tokens.* Run the client in the
   desktop session and pass the same `session` (`QUESTIONS.md`, Windows adapter spike).
 - *Quoting JSON through cmd.exe over SSH strips the quotes.* Put the logic in a `.ps1`, `push` it, run it in session.
+
+### Running Kilat on the Windows guest
+
+Kilat drives Windows through `cua-driver mcp` (`crates/core/src/backends/cua.rs`, Q31 in `QUESTIONS.md`). One-time setup, then
+repeat after each rebuild:
+
+```bash
+gh run download RUN_ID -n kilat-windows -D /tmp/kw        # CI's windows job uploads kilat.exe (7 days)
+testenv/vm-win.sh push /tmp/kw/kilat.exe C:/cua/          # cua-driver.exe is already in C:\cua (see below)
+testenv/vm-win.sh gui '$env:KILAT_CUA_DRIVER="C:\cua\cua-driver.exe"; C:\cua\kilat.exe probe --out C:\cua\p.jpg --act 500 300 "hi"'
+```
+
+cua-driver 0.89.0 (MIT) comes from the `trycua/cua` release `cua-driver-rs-v0.89.0`: download
+`cua-driver-rs-0.89.0-windows-x86_64-cli.zip`, check it against `SHA256SUMS`, push `cua-driver.exe` to `C:\cua`, run
+`cua-driver telemetry disable` (the adapter also sets `CUA_TELEMETRY=0`), then `vm-win.sh snapshot` so it survives restores.
+Measured through `kilat probe --act` (capture, click, type): 0.8 s in total including starting the driver.
+
+More Windows challenges:
+- *A restore reverts the disk, so files pushed after the snapshot vanish* (`up warm` lost `C:\cua`). Snapshot again after
+  provisioning; `up` without `warm` keeps the disk as the last shutdown left it.
+- *`kilat.exe` from CI exited with 0xC0000135 on a clean Windows* (the Visual C++ runtime DLLs are missing). The C runtime is
+  now linked statically (`.cargo/config.toml`).
+- *Typing went to the wrong window.* `type_text` and `press_key` go to the foreground window, and a visible PowerShell
+  console is that window while a test runs. `vm-win.sh gui` hides it; keep any harness hidden.
+- *`cua-driver call` needs `cua-driver serve`; `cua-driver mcp` does not.* The adapter uses `mcp` over stdio, one process per
+  Kilat session, so there is no daemon to start and the "other session" rejection never applies.
+- *`$args` is reserved in PowerShell*; a helper named with it sent empty JSON and the driver answered "Parse error".
+- *Cross-compiling `kilat.exe` from Linux failed* (zig as linker, no mingw: missing `libpthread`/`msvcrt` import libraries), so
+  CI builds it.
 

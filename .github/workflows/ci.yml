@@ -23,8 +23,8 @@ jobs:
       - run: cargo test --workspace --locked
         env:
           KILAT_REQUIRE_XVFB: "1"
-  # The Linux-only backends are cfg-gated, so this proves the rest, the daemon's named-pipe transport included, builds and
-  # tests on Windows. macOS is not here: GitHub's macOS runners queue for
+  # The Linux-only backends are cfg-gated, so this proves the rest, the daemon's named-pipe transport and the cua-driver
+  # adapter included, builds and tests on Windows. macOS is not here: GitHub's macOS runners queue for
   # 15 minutes or more; the M2 Mac mini is meant to be a self-hosted runner (KIL-42).
   windows:
     runs-on: windows-latest
@@ -36,6 +36,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # The Windows VM has no toolchain: tests there copy this binary in (docs/vm-testing.md).
+      - run: cargo build -p kilat --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kilat-windows
+          path: target/debug/kilat.exe
+          retention-days: 7
   # The desktop shell is its own Cargo project (app/) and needs the webview packages.
   app:
     runs-on: ubuntu-24.04

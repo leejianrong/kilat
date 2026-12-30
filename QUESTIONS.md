@@ -40,7 +40,7 @@ None. Round 1 closed on 2026-12-27.
 | Q27 | Hosted architecture | DEFERRED | Cloud desktop or relay to a user machine, accounts, billing. Needs its own plan | ADR-0008 |
 | Q28 | Telemetry | ASSUMED | None | ADR-0008 |
 | Q29 | X11 support | ASSUMED | Small backend after the loop works, also the fallback if Wayland consent fails | SLICES V5 |
-| Q31 | Build our own Linux/Windows/macOS backends, or depend on or contribute to `cua-driver` (MIT, Rust)? | DECIDED, evaluation done | Finish V1 on our own backend (done), then evaluate cua-driver (KIL-10, done). Own Linux backend (done). Windows spike done (KIL-37): recommend an adapter over `cua-driver` for Windows, awaiting the user's decision. See §Cua Driver evaluation and §Windows adapter spike | QUESTIONS §Survey |
+| Q31 | Build our own Linux/Windows/macOS backends, or depend on or contribute to `cua-driver` (MIT, Rust)? | DECIDED, evaluation done | Finish V1 on our own backend (done), then evaluate cua-driver (KIL-10, done). Own Linux backend (done). Windows: adapter over `cua-driver` over MCP stdio, built (KIL-38). See §Cua Driver evaluation and §Windows adapter spike | QUESTIONS §Survey |
 | Q30 | Name | ASSUMED | `kilat` (Malay for lightning), renamed from the earlier working title | PLAN |
 
 ## Coverage
@@ -144,7 +144,7 @@ The display read "391". No pointer movement on the screen (background UIA invoke
 - It gives, in one binary, what we planned as three Windows cards: capture, input and the UIA element tree (KIL-38, KIL-39 and
   the Windows half of ADR-0009's element list).
 
-**Recommendation (Jian decides):** adopt the adapter for Windows: a `CuaDriver` implementation of `Computer` that spawns
+**Decision (Jian, 2026-12-30): adopt the adapter for Windows, built in KIL-38.** The recommendation was: a `CuaDriver` implementation of `Computer` that spawns
 `cua-driver mcp`, pinned to a release and with telemetry off. Keep our own backend as the fallback if its release pace or
 session rules bite. **Not tested:** pixel clicks, typing and keys, scroll and drag, DPI above 100%, other apps, the MCP
 stdio path, install friction on a real PC (18 MB zip, unsigned for Windows), and the safety gate's view of background clicks.
