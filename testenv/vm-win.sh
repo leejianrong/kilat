@@ -181,7 +181,7 @@ gui) shift # gui CMD: run a PowerShell command hidden in the logged-in desktop s
   "$0" push "$tmp" C:/cua/gui.ps1; rm -f "$tmp"
   key meta_l r; sleep 1
   "$0" type 'powershell -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File C:\cua\gui.ps1'
-  key ret
+  sleep 1; key ret
   for _ in $(seq 1 120); do "${SSH[@]}" 'if exist C:\cua\gui.done echo ok' 2>/dev/null | grep -q ok && break; sleep 1; done
   "${SSH[@]}" 'type C:\cua\gui.txt' ;;
 click) # left click at guest pixel X Y (screen is 1280x800), as hardware input from outside the guest
