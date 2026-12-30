@@ -72,6 +72,22 @@ testenv-keyring: testenv-up ## V4: the API key is stored in the keyring only and
 testenv-gate: testenv-up ## V3: a risky action is held until a yes; a no or no answer leaves the screen untouched
 	podman exec $(TESTENV) /testenv/gate_check.sh; rc=$$?; $(MAKE) -s testenv-down; exit $$rc
 
+BENCH_PY = $(or $(wildcard $(HOME)/.local/share/kilat-bench/venv/bin/python),python3)
+bench-test: ## perception benchmarks: unit tests for scoring, ground truth and the harness (no setup needed)
+	$(BENCH_PY) bench/test_bench.py
+
+bench-setup: ## perception benchmarks: user-level Python env with onnxruntime and RapidOCR (PyPI only, no model weights)
+	bench/setup.sh
+
+bench-capture: ## perception benchmarks: screenshots + AT-SPI ground truth from the VM on Xorg at 1920x1080
+	bench/capture.sh $(RES)
+
+bench: ## perception benchmarks: make bench ENGINE=rapidocr [THREADS="4 8"] [RUNS=3]; engines: null truth rapidocr yolo_onnx llamacpp
+	@for t in $(or $(THREADS),4); do $(BENCH_PY) bench/harness.py run $(or $(ENGINE),null) --threads $$t --runs $(or $(RUNS),3); done
+
+bench-report: ## perception benchmarks: markdown table of every result plus the D0 verdict
+	$(BENCH_PY) bench/harness.py report
+
 vm-up: ## boot the KVM desktop VM (restores the snapshot in seconds; the first run installs the desktop, ~15 min)
 	testenv/vm.sh up
 
@@ -84,4 +100,4 @@ vm-eval: build ## V2: app eval suite on the VM (Calculator, Files, Settings, Fir
 vm-down: ## shut the VM down
 	testenv/vm.sh down
 
-.PHONY: help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-down
+.PHONY: bench-test bench-setup bench-capture bench bench-report help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-down

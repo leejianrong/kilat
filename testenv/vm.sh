@@ -46,7 +46,7 @@ EOT
 stage() { # copy the host's kilat build and the helper scripts into the guest, and write the session environment
   [ -x "$ROOT/target/debug/kilat" ] || { echo "build kilat first (make build)" >&2; return 1; }
   scp -q -i "$D/id_ed25519" -P 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
-    "$ROOT/target/debug/kilat" "$ROOT"/testenv/{vm_setup.sh,atspi.py,press.py,suite-apps.json} kilat@127.0.0.1:/tmp/
+    "$ROOT/target/debug/kilat" "$ROOT"/testenv/{vm_setup.sh,atspi.py,atspi_extents.py,press.py,suite-apps.json} "$ROOT"/bench/xframes.sh kilat@127.0.0.1:/tmp/
   "${SSH[@]}" 'chmod +x /tmp/kilat /tmp/*.sh /tmp/*.py; cat > /tmp/env.sh' <<'EOT'
 export XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WAYLAND_DISPLAY=wayland-0 XDG_STATE_HOME=/tmp/state
 if grep -q '^WaylandEnable=false' /etc/gdm3/custom.conf; then unset WAYLAND_DISPLAY; export DISPLAY=:0 XDG_SESSION_TYPE=x11 XAUTHORITY=/run/user/1000/gdm/Xauthority; fi

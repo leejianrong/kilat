@@ -1,0 +1,6 @@
+# name | vm_setup.sh args | AT-SPI app name | extra guest command run after setup (optional)
+calc | calc | gnome-calculator |
+calc_typed | calc | gnome-calculator | /tmp/press.py 0x31 0x37 0x2a 0x32 0x33; sleep 1
+files | files | org.gnome.Nautilus |
+# settings: gnome-control-center never registers with AT-SPI (PS0), so it has no ground truth
+firefox | firefox 12 | Firefox |
