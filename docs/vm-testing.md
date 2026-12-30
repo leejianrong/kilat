@@ -83,3 +83,31 @@ are followed by a safety-check call that wants `{"verdict":"allow"}`. Each answe
 - `pkill -x` takes at most 15 characters of the process name: use `-f` with an anchored pattern for longer names.
 - Changing the QEMU devices or memory in `vm.sh` invalidates the snapshot: run `vm.sh up cold`, then `vm.sh snapshot`.
 - No KVM on GitHub's runners, so none of this runs in CI. The container checks are the CI path.
+
+## A Windows 11 guest
+
+For the Windows backend. `testenv/vm-win.sh` runs Windows 11 under QEMU with UEFI and a software TPM (swtpm), headless,
+with SSH on 127.0.0.1:2223 only. State lives in `~/.local/share/kilat-vm-win` (`KILAT_WIN_DIR`); needs about 25 GB of
+disk, 6 GB of RAM and 4 CPUs while it runs.
+
+```bash
+testenv/vm-win.sh install /path/to/Windows11.iso   # once, unattended, about 40 minutes (the ISO is only read)
+testenv/vm-win.sh up && testenv/vm-win.sh snapshot # then every day: make win-up (4 s), make win-down
+```
+
+Helpers: `ssh [cmd]` (cmd.exe; user `kilat`, key only), `shot FILE.png` (the 1280x800 screen), `click X Y`, `key KEY...`
+(QEMU key names), `push FILE [DEST]`, `pull FILE [DEST]`, `reset` (deletes the disk, keeps the ISO link).
+
+Measured on the dev box with the retail client ISO, build 26300: install to desktop about 25 minutes, SSH ready about
+15 minutes later (the first-logon script adds the OpenSSH server through Windows Update, which is slow), cold boot to SSH
+21 s, snapshot restore 4.7 s.
+
+- The answer file picks "Windows 11 Pro", skips the key page, wipes disk 0 and makes a local administrator `kilat`
+  (password `kilat`, auto-login; throwaway, the guest is reachable only from this machine). Secure Boot and RAM checks are
+  bypassed in setup; TPM 2.0 is real (swtpm).
+- Without a key Windows runs unactivated (watermark, no personalisation). Use a licence you own for anything beyond tests.
+- The disk is SATA and the NIC e1000e on purpose: NVMe blocks QEMU snapshots, and both have inbox Windows drivers.
+- The TPM state is not in the snapshot; nothing we test depends on it yet.
+- The screen goes black after a few idle minutes (display sleep): `key spc` wakes it.
+- SSH sessions run in session 0, so screen size and input from an SSH command do not reflect the desktop; capture and
+  input for tests must run inside the interactive session (the KIL-38/39 work).
