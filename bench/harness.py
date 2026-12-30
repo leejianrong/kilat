@@ -47,25 +47,34 @@ def run(a):
             res = engine.run(png)
             ms.append((time.perf_counter() - t) * 1000)
         inter = [e["box"] for e in truth["elements"] if e["interactive"]]
-        texts = [e["name"] for e in truth["elements"]]
+        shown = [e["name"] for e in truth["elements"] if not e["interactive"]]  # labels: drawn text, what OCR is judged on
+        named = [e["name"] for e in truth["elements"] if e["interactive"] and score.norm(e["name"])]
         boxes = res.get("boxes")
         out.append({"case": name, "w": truth["w"], "h": truth["h"], "ms": [round(m, 1) for m in ms],
                     "box_recall": None if boxes is None else score.box_recall(inter, boxes),
-                    "text_recall": score.text_recall(texts, res.get("texts", [])),
+                    "text_recall": score.text_recall(shown, res.get("texts", [])),
+                    "icon_only": unread(named, res.get("texts", [])),
                     "n_pred": None if boxes is None else len(boxes)})
         print(f"  {name}: {statistics.median(ms):.0f} ms  boxes={out[-1]['box_recall']}  text={out[-1]['text_recall']}", file=sys.stderr)
     if not out:
         sys.exit(f"no cases in {a.data}: run `make bench-capture` first")
     meds = [statistics.median(c["ms"]) for c in out]
-    res = {"engine": a.engine, "threads": n, "runs": a.runs, "load_s": round(load_s, 2), "cases": out,
+    res = {"engine": a.engine + a.tag, "threads": n, "runs": a.runs, "load_s": round(load_s, 2), "cases": out,
            "median_ms": round(statistics.median(meds), 1), "max_ms": round(max(meds), 1),
            "box_recall": mean([c["box_recall"] for c in out]), "text_recall": mean([c["text_recall"] for c in out]),
+           "icon_only": mean([c["icon_only"] for c in out]),
            "peak_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024), "cpus": len(os.sched_getaffinity(0))}
     os.makedirs(os.path.join(DIR, "results"), exist_ok=True)
-    dest = os.path.join(DIR, "results", f"{a.engine}-t{n}.json")
+    dest = os.path.join(DIR, "results", f"{a.engine}{a.tag}-t{n}.json")
     json.dump(res, open(dest, "w"), indent=1)
     print(f"{a.engine} t{n}: median {res['median_ms']} ms, boxes {fmt(res['box_recall'])}, text {fmt(res['text_recall'])}, "
           f"rss {res['peak_rss_mb']} MB -> {dest}")
+
+
+def unread(named, texts):
+    """Share of named interactive elements whose name no read text matches: icon-only controls OCR cannot name."""
+    r = score.text_recall(named, texts)
+    return None if r is None else round(1 - r, 3)
 
 
 def mean(xs):
@@ -80,26 +89,29 @@ def fmt(x):
 def report(a):
     files = a.files or sorted(glob.glob(os.path.join(DIR, "results", "*.json")))
     rs = [json.load(open(f)) for f in files]
-    print("| engine | threads | median ms | worst case ms | box recall | text recall | peak RSS MB | load s |\n|---|---|---|---|---|---|---|---|")
+    print("| engine | threads | median ms | worst case ms | box recall | label text recall | interactive names OCR misses | peak RSS MB | load s |\n|---|---|---|---|---|---|---|---|---|")
     for r in rs:
         print(f"| {r['engine']} | {r['threads']} | {r['median_ms']:.0f} | {r['max_ms']:.0f} | {fmt(r['box_recall'])} | "
-              f"{fmt(r['text_recall'])} | {r['peak_rss_mb']} | {r['load_s']} |")
+              f"{fmt(r['text_recall'])} | {fmt(r.get('icon_only'))} | {r['peak_rss_mb']} | {r['load_s']} |")
     print("\n" + verdict(rs))
 
 
 def verdict(rs):
-    at4 = {r["engine"]: r for r in rs if r["threads"] == 4}
-    det, ocr = at4.get("yolo_onnx"), at4.get("rapidocr")
-    if not (det and ocr):
-        return "Verdict: needs yolo_onnx and rapidocr results at 4 threads."
+    at4 = [r for r in rs if r["threads"] == 4]
+    ocr = next((r for r in at4 if r["engine"] == "rapidocr"), None)
+    dets = [r for r in at4 if r["engine"].startswith(("omniparser", "yolo")) and r["box_recall"] is not None]
+    if not (dets and ocr):
+        return "Verdict: needs a detector (omniparser_v3 or yolo_onnx) and rapidocr results at 4 threads."
+    good = [d for d in dets if d["box_recall"] >= BOX_MIN]
+    det = min(good, key=lambda d: d["median_ms"]) if good else max(dets, key=lambda d: d["box_recall"])
     s = (det["median_ms"] + ocr["median_ms"]) / 1000
     lat = "local tier is the default" if s <= FAST_S else "local is a fallback" if s <= SLOW_S else "hosted-first"
     notes = []
-    if det["box_recall"] is not None and det["box_recall"] < BOX_MIN:
+    if det["box_recall"] < BOX_MIN:
         notes.append(f"detector recall {fmt(det['box_recall'])} < {BOX_MIN:.0%}: own detector moves up")
     if ocr["text_recall"] is not None and ocr["text_recall"] < TEXT_MIN:
-        notes.append(f"OCR recall {fmt(ocr['text_recall'])} < {TEXT_MIN:.0%}: check engine and resolution")
-    return f"Verdict: detector + OCR at 4 threads = {s:.1f} s per screenshot -> {lat}." + "".join(f"\n- {n}" for n in notes)
+        notes.append(f"OCR label recall {fmt(ocr['text_recall'])} < {TEXT_MIN:.0%}: check engine and resolution")
+    return (f"Verdict: {det['engine']} + OCR at 4 threads = {s:.1f} s per screenshot -> {lat}." + "".join(f"\n- {n}" for n in notes))
 
 
 if __name__ == "__main__":
@@ -109,6 +121,7 @@ if __name__ == "__main__":
     r.add_argument("engine")
     r.add_argument("--threads", type=int, default=4)
     r.add_argument("--runs", type=int, default=3)
+    r.add_argument("--tag", default="", help="suffix for the result name, e.g. -960 for another input size")
     r.add_argument("--data", default=os.path.join(DIR, "data"))
     r.set_defaults(f=run)
     q = sub.add_parser("report")

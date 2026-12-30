@@ -1,5 +1,5 @@
 # Apache-2.0
-"""Times a small VLM through llama.cpp's multimodal CLI on one screenshot. Timing only: nothing is scored.
+"""Times a small VLM through llama.cpp's multimodal CLI on one screenshot. Timing only: nothing is scored. Wall time includes about 35 s of model load per call on the D0 box, so read it for relative cost and use the CLI log's "mtmd batch encoding done" line for the image encode.
 KILAT_LLAMA_BIN=path/to/llama-mtmd-cli  KILAT_BENCH_MODEL=model.gguf  KILAT_BENCH_MMPROJ=mmproj.gguf  KILAT_BENCH_TOKENS=256"""
 import os
 import subprocess

@@ -10,7 +10,7 @@ import sys
 INTERACTIVE = {"push button", "toggle button", "menu item", "check menu item", "radio menu item", "link", "entry",
                "text", "password text", "check box", "radio button", "combo box", "page tab", "spin button",
                "slider", "list item", "tree item", "table cell", "menu", "tool bar button"}
-TEXTY = {"label", "static", "heading", "paragraph", "title bar", "table column header"}
+TEXTY = {"label", "static", "heading", "paragraph", "title bar", "table column header"}  # text drawn on screen
 
 
 def png_size(path):
