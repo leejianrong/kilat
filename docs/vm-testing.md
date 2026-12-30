@@ -56,8 +56,9 @@ testenv/vm.sh run '/tmp/kilat settings acknowledge; KILAT_BASE_URL=... KILAT_MOD
 A hosted model
 is reached over the guest's NAT. A model on the host is at `http://10.0.2.2:PORT/v1`.
 
-To record a run with [semula](https://github.com/leejianrong/semula) as the model (0.9.0 or later, which can show
-screenshots to the answerer): start `SEMULA_MODE=record SEMULA_PORT=8081 semula serve` on the host, run
+`make vm-record` replays the recorded calculator run against the pinned semula image (`ghcr.io/leejianrong/semula:0.9.0`, run
+with podman, no install). To record a run with [semula](https://github.com/leejianrong/semula) as the model (0.9.0 or later,
+which can show screenshots to the answerer): `make vm-record MODE=record` starts it (or run `SEMULA_MODE=record SEMULA_PORT=8081 semula serve` yourself), run
 `kilat run --no-tools "<task>"` in the guest with `KILAT_BASE_URL=http://10.0.2.2:8081/v1 KILAT_MODEL=semula`, then
 answer each parked call: `semula pending`, `semula show ID --save-images DIR` (look at the PNG or JPEG), `semula
 answer ID --text '{"intent":"...","risk":"none","action":"click","x":1,"y":2}'`. Calls for a low-risk action or Enter
