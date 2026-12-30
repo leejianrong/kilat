@@ -1,0 +1,30 @@
+[
+  {
+    "id": "calculator",
+    "task": "Use the Calculator to work out 17 times 23.",
+    "setup": "& C:\\cua\\win_suite.ps1 setup calc; exit $LASTEXITCODE",
+    "check": "& C:\\cua\\win_suite.ps1 check calc; exit $LASTEXITCODE",
+    "solve": "& C:\\cua\\win_suite.ps1 solve calc; exit $LASTEXITCODE"
+  },
+  {
+    "id": "explorer",
+    "task": "In File Explorer, create a new folder named reports inside the Documents folder.",
+    "setup": "& C:\\cua\\win_suite.ps1 setup files; exit $LASTEXITCODE",
+    "check": "& C:\\cua\\win_suite.ps1 check files; exit $LASTEXITCODE",
+    "solve": "& C:\\cua\\win_suite.ps1 solve files; exit $LASTEXITCODE"
+  },
+  {
+    "id": "settings",
+    "task": "In Settings, switch the appearance to the dark style.",
+    "setup": "& C:\\cua\\win_suite.ps1 setup settings; exit $LASTEXITCODE",
+    "check": "& C:\\cua\\win_suite.ps1 check settings; exit $LASTEXITCODE",
+    "solve": "& C:\\cua\\win_suite.ps1 solve settings; exit $LASTEXITCODE"
+  },
+  {
+    "id": "edge",
+    "task": "In Microsoft Edge, open the address http://localhost:8123/kilat-ok",
+    "setup": "& C:\\cua\\win_suite.ps1 setup edge; exit $LASTEXITCODE",
+    "check": "& C:\\cua\\win_suite.ps1 check edge; exit $LASTEXITCODE",
+    "solve": "& C:\\cua\\win_suite.ps1 solve edge; exit $LASTEXITCODE"
+  }
+]

@@ -38,10 +38,30 @@ pub fn load(path: &Path) -> std::result::Result<Vec<Task>, String> {
     Ok(tasks)
 }
 
-/// Runs a shell command and reports whether it exited 0.
+/// Runs a shell command (`sh -c`, or PowerShell on Windows) and reports whether it exited 0.
 pub fn shell(cmd: &str) -> std::result::Result<bool, String> {
-    Command::new("sh")
-        .args(["-c", cmd])
+    #[cfg(windows)]
+    let mut c = {
+        use std::os::windows::process::CommandExt;
+        let mut c = Command::new("powershell");
+        // No console window: a visible one would take the keyboard focus from the app under test.
+        c.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+        ])
+        .creation_flags(0x0800_0000);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut c = {
+        let mut c = Command::new("sh");
+        c.arg("-c");
+        c
+    };
+    c.arg(cmd)
         .status()
         .map(|s| s.success())
         .map_err(|e| format!("could not run `{cmd}`: {e}"))
@@ -159,7 +179,7 @@ mod tests {
 
     #[test]
     fn shell_reports_exit_status() {
-        assert_eq!(shell("true"), Ok(true));
+        assert_eq!(shell("exit 0"), Ok(true));
         assert_eq!(shell("exit 3"), Ok(false));
     }
 }

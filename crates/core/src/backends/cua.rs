@@ -36,14 +36,19 @@ impl CuaProcess {
     /// Starts `cua-driver mcp` (`$KILAT_CUA_DRIVER`, else `cua-driver` on PATH) with its telemetry off.
     pub async fn spawn() -> Result<Self, ComputerError> {
         let exe = std::env::var("KILAT_CUA_DRIVER").unwrap_or_else(|_| "cua-driver".into());
-        let mut child = Command::new(&exe)
+        let mut child = Command::new(&exe);
+        child
             .arg("mcp")
             .env("CUA_TELEMETRY", "0")
             .env("DO_NOT_TRACK", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .kill_on_drop(true)
+            .kill_on_drop(true);
+        // The daemon that hosts this has no console; without the flag Windows gives the driver a visible one.
+        #[cfg(windows)]
+        child.creation_flags(0x0800_0000);
+        let mut child = child
             .spawn()
             .map_err(|e| {
                 ComputerError::Unsupported(format!(
