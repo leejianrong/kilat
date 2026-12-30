@@ -1,6 +1,6 @@
 #!/bin/bash
 # Windows 11 in a KVM guest (UEFI, software TPM), unattended install, for the Windows backend work. Never touches the host
-# desktop. Usage: vm-win.sh install ISO|up [warm]|snapshot|down|ssh [cmd...]|shot FILE.png|key KEY...|type TEXT|click X Y|push FILE [DEST]|pull FILE [DEST]|reset
+# desktop. Usage: vm-win.sh install ISO|up [warm]|snapshot|down|ssh [cmd...]|shot FILE.png|key KEY...|type TEXT|gui CMD|click X Y|push FILE [DEST]|pull FILE [DEST]|reset
 # State lives in $KILAT_WIN_DIR (default ~/.local/share/kilat-vm-win); the guest's SSH is on 127.0.0.1:2223 only.
 # The ISO is only read (symlinked), never copied or modified.
 set -euo pipefail
@@ -174,6 +174,16 @@ for ch in sys.argv[2]:
     q("send-key", keys=[{"type": "qcode", "data": k} for k in keys]); time.sleep(0.03)
 PY
   ;;
+gui) shift # gui CMD: run a PowerShell command hidden in the logged-in desktop session and print its output. ssh runs in
+  # session 0, which cannot see the screen, and a visible console would take the keyboard focus from the app under test.
+  tmp=$(mktemp); printf '& { %s } *> C:\\cua\\gui.txt\r\n"x" > C:\\cua\\gui.done\r\n' "$*" >"$tmp"
+  "${SSH[@]}" 'del C:\cua\gui.done C:\cua\gui.txt 2>nul' || true
+  "$0" push "$tmp" C:/cua/gui.ps1; rm -f "$tmp"
+  key meta_l r; sleep 1
+  "$0" type 'powershell -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File C:\cua\gui.ps1'
+  key ret
+  for _ in $(seq 1 120); do "${SSH[@]}" 'if exist C:\cua\gui.done echo ok' 2>/dev/null | grep -q ok && break; sleep 1; done
+  "${SSH[@]}" 'type C:\cua\gui.txt' ;;
 click) # left click at guest pixel X Y (screen is 1280x800), as hardware input from outside the guest
   qmp input-send-event "{\"events\":[{\"type\":\"abs\",\"data\":{\"axis\":\"x\",\"value\":$((${2:?X} * 32767 / 1279))}},{\"type\":\"abs\",\"data\":{\"axis\":\"y\",\"value\":$((${3:?Y} * 32767 / 799))}}]}" >/dev/null
   sleep 0.3
@@ -184,5 +194,5 @@ push) shift; scp -q -i "$D/id_ed25519" -P 2223 -o StrictHostKeyChecking=no -o Us
 pull) shift; scp -q -i "$D/id_ed25519" -P 2223 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "kilat@127.0.0.1:$1" "${2:-.}" ;;
 reset) running && { echo "run 'down' first" >&2; exit 1; }
   cd "${D:?}" && rm -rf disk.qcow2 vars.qcow2 tpm seed seed.iso ;;
-*) echo "usage: $0 install ISO|up [warm]|snapshot|down|ssh [cmd...]|shot FILE.png|key KEY...|type TEXT|click X Y|push FILE [DEST]|pull FILE [DEST]|reset" >&2; exit 2 ;;
+*) echo "usage: $0 install ISO|up [warm]|snapshot|down|ssh [cmd...]|shot FILE.png|key KEY...|type TEXT|gui CMD|click X Y|push FILE [DEST]|pull FILE [DEST]|reset" >&2; exit 2 ;;
 esac
