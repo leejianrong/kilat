@@ -40,7 +40,7 @@ None. Round 1 closed on 2026-12-27.
 | Q27 | Hosted architecture | DEFERRED | Cloud desktop or relay to a user machine, accounts, billing. Needs its own plan | ADR-0008 |
 | Q28 | Telemetry | ASSUMED | None | ADR-0008 |
 | Q29 | X11 support | ASSUMED | Small backend after the loop works, also the fallback if Wayland consent fails | SLICES V5 |
-| Q31 | Build our own Linux/Windows/macOS backends, or depend on or contribute to `cua-driver` (MIT, Rust)? | DECIDED, evaluation done | Finish V1 on our own backend (done), then evaluate cua-driver (KIL-10, done). Recommendation awaiting the user: own Linux backend, and a one-day `cua-driver` adapter spike before V6 and V7. See QUESTIONS §Cua Driver evaluation | QUESTIONS §Survey |
+| Q31 | Build our own Linux/Windows/macOS backends, or depend on or contribute to `cua-driver` (MIT, Rust)? | DECIDED, evaluation done | Finish V1 on our own backend (done), then evaluate cua-driver (KIL-10, done). Own Linux backend (done). Windows spike done (KIL-37): recommend an adapter over `cua-driver` for Windows, awaiting the user's decision. See §Cua Driver evaluation and §Windows adapter spike | QUESTIONS §Survey |
 | Q30 | Name | ASSUMED | `kilat` (Malay for lightning), renamed from the earlier working title | PLAN |
 
 ## Coverage
@@ -117,3 +117,35 @@ behaviour are from its documentation and code layout, not from trying it.
 **Risks of the adapter route:** a fourth-party release cadence (0.87 and rising), a contract we do not control, an
 extra install step on GNOME, and screenshots passing through another process. **Open:** none of this is tested; the
 spike in step 3 is what tests it.
+
+### Windows adapter spike (KIL-37, 2026-12-30)
+
+Method: cua-driver 0.89.0 (pre-release, MIT, x86_64 CLI zip, sha256 checked against the release's `SHA256SUMS`) run inside the
+Windows 11 VM (`docs/vm-testing.md`). Driven through its CLI `call` (one process per tool call), **not** through `cua-driver
+mcp` over stdio, so the adapter itself is unwritten. Script: `testenv/win_cua_spike.ps1`.
+
+**Result:** launched the Windows Calculator, read its UI Automation tree, and clicked Clear, 1, 7, ×, 2, 3, = by element.
+The display read "391". No pointer movement on the screen (background UIA invoke).
+
+| Call | Time | Note |
+|---|---|---|
+| Full-desktop screenshot (1280x800 PNG) | about 100 ms | includes starting the process and the pipe round trip |
+| `get_window_state` (screenshot + 42-element tree) | 0.4 to 0.5 s | UIA walk was 423 ms of it |
+| Element click | 45 to 75 ms one-shot; 150 to 670 ms in a named session | PowerShell JSON handling is part of this; not isolated |
+
+**Findings**
+- The daemon only accepts callers from the same desktop session: from SSH (session 0) it logs "connection rejected before
+  request parsing" and `doctor` warns that window tools return nothing. A Kilat adapter has to run in the user's session,
+  which our daemon does anyway.
+- Element tokens belong to the session that read them. A one-shot `call` is its own session, so the first attempt got
+  `stale_element_token` while the click looked like it returned fast. The adapter must keep one session (the MCP stdio
+  process, or the `session` argument).
+- Telemetry is on by default (`telemetry disable`, `CUA_TELEMETRY=0` or `DO_NOT_TRACK=1`). An adapter must set it off.
+- It gives, in one binary, what we planned as three Windows cards: capture, input and the UIA element tree (KIL-38, KIL-39 and
+  the Windows half of ADR-0009's element list).
+
+**Recommendation (Jian decides):** adopt the adapter for Windows: a `CuaDriver` implementation of `Computer` that spawns
+`cua-driver mcp`, pinned to a release and with telemetry off. Keep our own backend as the fallback if its release pace or
+session rules bite. **Not tested:** pixel clicks, typing and keys, scroll and drag, DPI above 100%, other apps, the MCP
+stdio path, install friction on a real PC (18 MB zip, unsigned for Windows), and the safety gate's view of background clicks.
+

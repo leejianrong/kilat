@@ -112,3 +112,50 @@ Measured on the dev box with the retail client ISO, build 26300: install to desk
 - The screen goes black after a few idle minutes (display sleep): `key spc` wakes it.
 - SSH sessions run in session 0, so screen size and input from an SSH command do not reflect the desktop; capture and
   input for tests must run inside the interactive session (the KIL-38/39 work).
+
+## Workflows
+
+| I want to | Do this | Cost |
+|---|---|---|
+| Check capture, typing, the safety gate, stop | `make testenv-typing` (podman, headless GNOME) | seconds |
+| Check real apps, a real login, Xorg | `make vm-up` then `make vm-eval`, or `testenv/vm.sh xorg` | 2 s restore |
+| Run a recorded model against a real app | `make vm-record` (pinned semula image, replay) | about 1 min |
+| Measure perception on real screens | `make bench-capture`, `make bench` (`bench/README.md`) | minutes |
+| Try something on Windows | `make win-up`, `testenv/vm-win.sh push/ssh/type/click/shot`, `make win-down` | 5 s restore |
+| Start clean after changing VM devices | `vm.sh up cold` or `vm-win.sh up`, then `snapshot` | minutes |
+
+Rules that keep it fast and safe: nothing here touches your own desktop or pointer; copy what a test needs in every time
+(a restore reverts the guest); one heavy VM at a time; capture a screenshot (`shot`) before guessing what the guest shows.
+
+## Challenges and how we solved them
+
+**Linux guest (GNOME Wayland)**
+- *Screen-sharing consent dialog blocks capture.* Approve it once with hardware clicks through QMP (`vm.sh click`), the
+  portal saves a restore token, and the snapshot keeps it.
+- *Locked screen blocks input and capture, and the guest has no password.* `vm.sh snapshot` turns off idle and lock first.
+- *First-run Welcome dialog.* Switched off in cloud-init; never kill `gnome-initial-setup`, it ends the session.
+- *SSH hangs on background processes; `pkill -x` truncates names.* Redirect all three streams with `setsid -f`; use `pkill -f`.
+- *Changing QEMU devices invalidates the snapshot.* Cold boot, then snapshot again.
+- *A restored guest wakes with the snapshot's clock.* `up` sets the date over SSH.
+- *Wayland gives no window position, so AT-SPI screen coordinates are all 0,0 (PS0).* Window-relative extents are right
+  (about 4 px off); on Xorg the origin comes from `xwininfo` and `_GTK_FRAME_EXTENTS` (`bench/truth.py`).
+- *No sudo on the dev box.* Packages that need root were installed by Jian; everything else is user-level (`~/.local`).
+- *No KVM on GitHub's runners.* The VM suite cannot run in CI; the container checks are the CI path.
+
+**Windows guest**
+- *Microsoft's evaluation download refuses scripts.* Download the ISO by hand; the script only symlinks it.
+- *QEMU rejected the second CD on one IDE bus.* Put each on its own bus (`bus=ide.0`, `bus=ide.1`).
+- *NVMe disk blocks `savevm` ("non-migratable device").* The disk is SATA and the NIC e1000e, both with inbox Windows
+  drivers. Snapshot restore is 4.7 s.
+- *A failed start left a stale swtpm, and the next start failed with "TPM CMD_INIT".* `launch` kills it first.
+- *The product-key page appeared once.* The answer file now sets `ProductKey/WillShowUI Never`; if it still shows, click
+  "I don't have a product key" (`vm-win.sh click 400 574`).
+- *Install is slow, and the SSH step is the slowest.* Windows Update downloads the OpenSSH server (about 15 minutes, with a
+  black screen from display sleep: `key spc` wakes it). Budget about 40 minutes the first time, once.
+- *SSH runs in session 0, which cannot see the desktop.* Anything that needs the screen or input must run in the logged-in
+  session: start it from the Run dialog with `vm-win.sh key meta_l r`, `type 'cmd'`, `key ret` and read its output file
+  over SSH. `schtasks /run` and a timed task both failed (the clock is stale after a restore).
+- *cua-driver refuses callers from another session, and one-shot `call` loses element tokens.* Run the client in the
+  desktop session and pass the same `session` (`QUESTIONS.md`, Windows adapter spike).
+- *Quoting JSON through cmd.exe over SSH strips the quotes.* Put the logic in a `.ps1`, `push` it, run it in session.
+
