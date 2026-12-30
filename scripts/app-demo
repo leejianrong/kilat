@@ -1,0 +1,33 @@
+#!/bin/bash
+# Copyright 2026 Kilat contributors
+# SPDX-License-Identifier: Apache-2.0
+# Shows the desktop app at work without touching your desktop: a private Xvfb, a scripted fake model, and an
+# isolated config, state and socket, so your own settings and daemon are left alone. Kilat itself clicks and types
+# into the app (`kilat probe --act`). Screenshots go to $OUT (default dist/app-demo). KEEP=1 leaves it running
+# on DISPLAY=:98 so you can look at it with `kilat probe`.
+set -eu
+cd "$(dirname "$0")/.."
+OUT=${OUT:-$PWD/dist/app-demo}; mkdir -p "$OUT"
+BIN=$PWD/target/debug; APP=$PWD/app/target/debug/kilat-app
+[ -x "$BIN/kilat" ] && [ -x "$APP" ] || { echo "build first: make build && (cd app && cargo build)" >&2; exit 1; }
+T=$(mktemp -d); chmod 700 "$T"; PIDS=()
+cleanup() { kill "${PIDS[@]}" 2>/dev/null || true; rm -rf "${T:?}"; }
+trap cleanup EXIT
+export DISPLAY=:98 XDG_SESSION_TYPE=x11 GDK_BACKEND=x11 WEBKIT_DISABLE_COMPOSITING_MODE=1
+export XDG_CONFIG_HOME=$T/config XDG_STATE_HOME=$T/state XDG_RUNTIME_DIR=$T/run PATH=$BIN:$PATH
+export KILAT_API_KEY=demo
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR"
+Xvfb :98 -screen 0 1280x800x24 >/dev/null 2>&1 & PIDS+=($!)
+python3 testenv/fake_model.py 8099 >"$T/model.log" 2>&1 & PIDS+=($!)
+sleep 1
+kilat settings set --base-url http://127.0.0.1:8099/v1 --model fake --no-tools true >/dev/null
+kilat settings acknowledge >/dev/null
+"$APP" >"$T/app.log" 2>&1 & PIDS+=($!)
+sleep 6
+shot() { kilat probe --out "$OUT/$1.png" >/dev/null && echo "$OUT/$1.png"; }
+shot 1-idle
+kilat probe --out "$T/x.jpg" --act 190 63 'Type "hello from kilat" into the text box' >/dev/null
+sleep 1; shot 2-task-typed
+kilat probe --out "$T/x.jpg" --act 412 63 '' >/dev/null
+sleep 4; shot 3-running
+if [ -n "${KEEP:-}" ]; then echo "running on DISPLAY=:98; Ctrl-C to stop"; trap - EXIT; trap 'cleanup' INT TERM; wait; fi
