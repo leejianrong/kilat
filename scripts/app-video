@@ -1,0 +1,62 @@
+#!/bin/bash
+# Copyright 2026 Kilat contributors
+# SPDX-License-Identifier: Apache-2.0
+# Records the desktop-app story (a task, live steps, a risky action that waits for a yes, Deny) as a silent mp4 with
+# captions. Same private-display setup as scripts/app-demo: your desktop, settings and daemon are not touched.
+# Output: $OUT/kilat-demo.mp4 (default dist/app-demo). Needs ffmpeg with x11grab and drawtext.
+set -eu
+cd "$(dirname "$0")/.."
+OUT=${OUT:-$PWD/dist/app-demo}; mkdir -p "$OUT"
+BIN=$PWD/target/debug; APP=$PWD/app/target/debug/kilat-app
+[ -x "$BIN/kilat" ] && [ -x "$APP" ] || { echo "build first: make build && (cd app && cargo build)" >&2; exit 1; }
+T=$(mktemp -d); chmod 700 "$T"; PIDS=()
+cleanup() { kill "${PIDS[@]}" 2>/dev/null || true; rm -rf "${T:?}"; }
+trap cleanup EXIT
+export DISPLAY=:98 XDG_SESSION_TYPE=x11 GDK_BACKEND=x11 WEBKIT_DISABLE_COMPOSITING_MODE=1
+export XDG_CONFIG_HOME=$T/config XDG_STATE_HOME=$T/state XDG_RUNTIME_DIR=$T/run PATH=$BIN:$PATH KILAT_API_KEY=demo
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR"
+Xvfb :98 -screen 0 1280x800x24 >/dev/null 2>&1 & PIDS+=($!)
+python3 testenv/fake_model.py 8099 >"$T/model.log" 2>&1 & PIDS+=($!)
+sleep 1
+kilat settings set --base-url http://127.0.0.1:8099/v1 --model fake --no-tools true >/dev/null
+kilat settings acknowledge >/dev/null
+"$APP" >"$T/app.log" 2>&1 & PIDS+=($!)
+sleep 6
+
+# The app window is 520x720 at the top left. Record just that, then lay it out beside the captions.
+ffmpeg -loglevel error -y -f x11grab -framerate 15 -video_size 520x720 -i :98+0,0 -c:v libx264 -preset veryfast -crf 18 \
+  -pix_fmt yuv420p "$T/raw.mp4" 2>"$T/ffmpeg.log" & FF=$!; PIDS+=($FF)
+sleep 1
+T0=$(date +%s.%N); CAPS=(); cur=""; curstart=0
+now() { echo "$(date +%s.%N) - $T0" | bc -l; }
+cap() { # cap TEXT: show TEXT from now until the next cap (or the end)
+  local t; t=$(now)
+  [ -n "$cur" ] && CAPS+=("$cur|$curstart|$t")
+  cur=$1; curstart=$t
+}
+act() { kilat probe --out "$T/x.jpg" --act "$@" >/dev/null; }
+shot() { kilat probe --out "$OUT/$1.png" >/dev/null; }
+
+cap "Kilat\na vision model drives\nyour screen"; sleep 4
+cap "Pick any\nOpenAI-compatible model";          act 190 63 'Type "hello from kilat" into the text box'; sleep 3
+cap "It sees the screen,\nthen clicks and types"; act 412 63 ''; sleep 10
+cap "Risky actions\nwait for your yes"
+act 365 18 ' and delete the old file'; sleep 1; act 412 18 ''; sleep 9  # the header sticks to the top once the steps scroll
+cap "No answer counts as no";                    act 330 441 ''; sleep 6
+cap "Open source, Apache-2.0\nLinux and Windows"; sleep 5
+cap ""
+kill -INT $FF; wait $FF 2>/dev/null || true; PIDS=("${PIDS[@]/$FF}")
+END=$(now)
+
+# 1280x720 canvas: captions on the left in large type, the app on the right.
+FONT=$(fc-match -f '%{file}' 'DejaVu Sans:bold')
+FILTER="[0:v]pad=1280:720:700:0:color=0x0d0d0f[v]"; last=v; i=0
+for c in "${CAPS[@]}"; do
+  IFS='|' read -r text s e <<<"$c"; [ -z "$text" ] && continue
+  printf '%b' "$text" >"$T/cap$i.txt"
+  FILTER+=";[$last]drawtext=fontfile=$FONT:textfile=$T/cap$i.txt:fontcolor=white:fontsize=44:x=40:y=(h-text_h)/2:enable='between(t,$s,$e)':line_spacing=14[c$i]"
+  last=c$i; i=$((i+1))
+done
+ffmpeg -loglevel error -y -i "$T/raw.mp4" -filter_complex "$FILTER;[$last]format=yuv420p[o]" -map "[o]" -t "$END" \
+  -c:v libx264 -preset slow -crf 24 -movflags +faststart "$OUT/kilat-demo.mp4"
+ls -la "$OUT/kilat-demo.mp4"; ffprobe -v error -show_entries format=duration -of csv=p=0 "$OUT/kilat-demo.mp4"
