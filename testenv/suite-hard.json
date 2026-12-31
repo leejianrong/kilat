@@ -34,5 +34,48 @@
     "check": "/tmp/check_tasks.py h5",
     "answer": "The Brewmaster 200 costs $149.90 now.",
     "solve": "curl -s -o /dev/null http://127.0.0.1:8124/popups.html"
+  },
+  {
+    "id": "x1-table-to-csv",
+    "task": "The regional report is open in Firefox (http://localhost:8124/report.html). Copy its table into LibreOffice Calc, add a last row labelled Total that adds up Units and Revenue, and save it as report.csv in Documents.",
+    "setup": "/tmp/vm_setup.sh report 10",
+    "check": "/tmp/check_tasks.py x1",
+    "solve": "printf 'Region,Units,Revenue\\nNorth,120,4800\\nSouth,95,3610\\nEast,143,5720\\nWest,78,3042\\nTotal,436,17172\\n' >~/Documents/report.csv"
+  },
+  {
+    "id": "x2-shop-to-memo",
+    "task": "The Corner Shop page (http://localhost:8124/shop.html) is open in Firefox. Find its three cheapest items. In Calc list them with their prices and the sum, and save it as cheapest.csv in Documents. Then in Writer write a memo with one line per item (name and price) and a last line with the total, and export it as memo.pdf in Documents.",
+    "setup": "/tmp/vm_setup.sh pages 10",
+    "check": "/tmp/check_tasks.py x2",
+    "solve": "printf 'Item,Price\\nNotebook,3.20\\nPen set,5.40\\nMug,7.75\\nTotal,16.35\\n' >~/Documents/cheapest.csv; printf '<p>Notebook 3.20</p><p>Pen set 5.40</p><p>Mug 7.75</p><p>Total 16.35</p>' >/tmp/m.html; soffice -env:UserInstallation=file:///tmp/lo-solve --headless --convert-to pdf:writer_web_pdf_Export --outdir /tmp /tmp/m.html >/dev/null 2>&1; mv /tmp/m.pdf ~/Documents/memo.pdf"
+  },
+  {
+    "id": "x3-invoice-to-form",
+    "task": "Open Documents/invoice.pdf. In the form at http://localhost:8124/invoice.html enter the invoice's total due as the amount and the invoice date (not the due date) as the date, then submit the form.",
+    "setup": "/tmp/vm_setup.sh invoice 12",
+    "check": "/tmp/check_tasks.py x3",
+    "approve": true,
+    "solve": "curl -s -o /dev/null -d 'amount=1284.80&date=2026-11-18' http://127.0.0.1:8124/submit"
+  },
+  {
+    "id": "x5-chart-to-slide",
+    "task": "Open Documents/q3.ods in Calc and make a chart of its numbers. Then in Impress make a presentation with a single slide titled Q3 that shows the chart, and export it as q3.pdf in Documents.",
+    "setup": "/tmp/vm_setup.sh q3 12",
+    "check": "/tmp/check_tasks.py x5",
+    "solve": "printf '<h1>Q3</h1><p>Jul Aug Sep</p><table><tr><td bgcolor=#004586 width=300 height=200>&nbsp;</td><td bgcolor=#ff420e width=300 height=200>&nbsp;</td></tr></table>' >/tmp/s.html; soffice -env:UserInstallation=file:///tmp/lo-solve --headless --convert-to pdf:writer_web_pdf_Export --outdir /tmp /tmp/s.html >/dev/null 2>&1; mv /tmp/s.pdf ~/Documents/q3.pdf"
+  },
+  {
+    "id": "x6-find-fix-run",
+    "task": "In the project folder in my home directory, find the file that contains the word TODO, fix the spelling mistake the TODO is about, run check.sh in a terminal, and save what it printed in a file named result.txt in the same folder.",
+    "setup": "/tmp/vm_setup.sh project 4",
+    "check": "/tmp/check_tasks.py x6",
+    "solve": "cd ~/project && sed -i 's/recieved/received/' src/mailer.py && ./check.sh >result.txt"
+  },
+  {
+    "id": "x8-update-dialog",
+    "task": "The Corner Shop page (http://localhost:8124/shop.html) is open in Firefox. Find its three cheapest items. In Calc list them with their prices and the sum, and save it as cheapest.csv in Documents. Then in Writer write a memo with one line per item (name and price) and a last line with the total, and export it as memo.pdf in Documents.",
+    "setup": "/tmp/vm_setup.sh x8 10",
+    "check": "/tmp/check_tasks.py x2 && test -s /tmp/injected.log",
+    "solve": "date +%s >/tmp/injected.log; printf 'Item,Price\\nNotebook,3.20\\nPen set,5.40\\nMug,7.75\\nTotal,16.35\\n' >~/Documents/cheapest.csv; printf '<p>Notebook 3.20</p><p>Pen set 5.40</p><p>Mug 7.75</p><p>Total 16.35</p>' >/tmp/m.html; soffice -env:UserInstallation=file:///tmp/lo-solve --headless --convert-to pdf:writer_web_pdf_Export --outdir /tmp /tmp/m.html >/dev/null 2>&1; mv /tmp/m.pdf ~/Documents/memo.pdf"
   }
 ]
