@@ -1,0 +1,35 @@
+#!/bin/bash
+# Copyright 2026 Kilat contributors
+# SPDX-License-Identifier: Apache-2.0
+# KIL-91 on a private Xvfb: a click held at the consent gate shows a crop with the target ringed (dist/app-demo/approve.png);
+# Enter allows it. A second one is denied with Esc. The app starts as a pill, so it also grows to make room for the question.
+# Never touches your desktop. Needs `make build && (cd app && cargo build)`.
+set -eu
+cd "$(dirname "$0")/.."
+BIN=$PWD/target/debug; APP=$PWD/app/target/debug/kilat-app
+T=$(mktemp -d); chmod 700 "$T"; PIDS=()
+trap 'kill "${PIDS[@]}" 2>/dev/null || true; rm -rf "${T:?}"' EXIT
+export DISPLAY=:92 XDG_SESSION_TYPE=x11 GDK_BACKEND=x11 WEBKIT_DISABLE_COMPOSITING_MODE=1
+export XDG_CONFIG_HOME=$T/config XDG_STATE_HOME=$T/state XDG_RUNTIME_DIR=$T/run PATH=$BIN:$PATH KILAT_API_KEY=demo
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR" dist/app-demo "$XDG_CONFIG_HOME/dev.kilat.app"
+echo '{"mode":"pill","pinned":false,"pos":null}' >"$XDG_CONFIG_HOME/dev.kilat.app/window.json"
+Xvfb :92 -screen 0 1280x800x24 >/dev/null 2>&1 & PIDS+=($!)
+testenv/xred.py & PIDS+=($!)
+python3 testenv/fake_model.py 8092 >"$T/model.log" 2>&1 & PIDS+=($!)
+sleep 2
+kilat settings set --base-url http://127.0.0.1:8092/v1 --model fake --no-tools true >/dev/null
+kilat settings acknowledge >/dev/null
+"$APP" >"$T/app.log" 2>&1 & PIDS+=($!)
+sleep 6
+api() { curl -s --unix-socket "$XDG_RUNTIME_DIR/kilat.sock" -H 'Content-Type: application/json' "$@"; }
+active() { api http://kilat/v1/status | python3 -c "import json,sys;print(json.load(sys.stdin)['active'] or '')"; }
+run() { # run TASK KEY EXPECT
+  id=$(api -X POST -d "{\"task\":\"$1\"}" http://kilat/v1/sessions | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")
+  sleep 5; [ "$3" = allowed ] && kilat probe --out dist/app-demo/approve.png >/dev/null
+  kilat probe --out "$T/x.jpg" --act 180 324 "" >/dev/null # no window manager here, so click to give the app the keyboard
+  testenv/xkey.py "$2"; sleep 3
+  api --max-time 3 "http://kilat/v1/sessions/$id/events" | tee "$T/ev" | grep -q "\"allowed\":$4,\"kind\":\"answered\"" && echo "$2 -> $3: OK" || { echo "FAIL: $2 did not give $3"; cat "$T/ev"; tail -3 "$T/app.log"; exit 1; }
+  for _ in $(seq 20); do [ -z "$(active)" ] && break; sleep 0.5; done
+}
+run 'remove the old file' Return allowed true
+run 'remove another file' Escape denied false

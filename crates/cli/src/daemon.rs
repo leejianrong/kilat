@@ -692,6 +692,7 @@ impl Launch for Scripted {
                 risk: proposal.risk,
                 action: proposal.action.clone(),
                 reason: "test".into(),
+                grid: None,
             });
             let ask = Ask(s.clone());
             let allowed = tokio::select! {

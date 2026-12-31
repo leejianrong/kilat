@@ -36,6 +36,7 @@ make app-window-check  # window modes, pin and remembered state, on a private di
 make app-stop-check     # the global stop key (Ctrl+Alt+Esc) ends a run, on a private display
 make app-seethrough-check  # the agent's screenshot omits the app window; its clicks pass through it
 make app-steer-check    # a message typed mid-task reaches the model on its next step
+make app-approve-check  # a held click shows a ringed crop; Enter allows, Esc denies
 make app-video          # the same as a 40-second captioned mp4, dist/app-demo/kilat-demo.mp4
 ```
 

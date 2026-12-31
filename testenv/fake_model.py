@@ -18,7 +18,8 @@ def script_for(task):
     quoted = re.findall(r'"([^"]*)"', task)
     # A task that says "delete" stands in for a destructive step, so the gate has something to hold.
     risk = "destructive" if "delete" in task.lower() else "low"
-    steps = [{"action": "click", "x": 640, "y": 400, "risk": "none"}]
+    # "remove" holds the first click instead, so the question has a point on the screen to show.
+    steps = [{"action": "click", "x": 640, "y": 400, "risk": "destructive" if "remove" in task.lower() else "none"}]
     for i, text in enumerate(quoted):
         if i:
             steps.append({"action": "key", "keys": "Enter", "risk": "none"})
