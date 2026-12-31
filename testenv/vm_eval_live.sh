@@ -33,7 +33,7 @@ echo "before: $(credit)" | tee "$OUT/usage.txt"
 # The guest holds 6 GB on a shared box: stop it when the run ends (KEEP_VM=1 to keep it for the next run).
 trap 'kill $SHOTS 2>/dev/null; [ -n "${KEEP_VM:-}" ] || $V down' EXIT
 
-key | $V sh "read -r KILAT_API_KEY; export KILAT_API_KEY KILAT_BASE_URL='$URL' KILAT_MODEL='$MODEL'; EVAL_FLAGS='${EVAL_FLAGS:-}'; /tmp/kilat eval /tmp/suite-apps.json --max-steps 15 --target 0.0 --approve-low-risk $EVAL_FLAGS" 2>&1 | tee "$OUT/eval.log"
+key | $V sh "read -r KILAT_API_KEY; export KILAT_API_KEY KILAT_BASE_URL='$URL' KILAT_MODEL='$MODEL'; /tmp/kilat eval /tmp/suite-apps.json --max-steps 15 --target 0.0 --approve-low-risk ${EVAL_FLAGS:-}" 2>&1 | tee "$OUT/eval.log"
 rc=${PIPESTATUS[1]}
 
 kill $SHOTS 2>/dev/null
