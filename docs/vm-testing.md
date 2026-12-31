@@ -78,7 +78,7 @@ make vm-matrix MODELS="deepseek/deepseek-v4.1-flash-1214 qwen/qwen4-35b-a3b" REP
 # a model with quirks: MODELS='qwen/qwen3-vl-30b-a3b-instruct:--relative-coords'
 ```
 
-One VM boot, `REPEAT` passes per model, the VM shut down at the end even on failure. The key comes from `KILAT_API_KEY` or
+`testenv/preflight.py` runs first (key valid, each model allowed, enough credit for the estimate) and stops before any boot or spend; its unit tests: `cd testenv && python3 -m unittest test_preflight`. Then one VM boot, `REPEAT` passes per model, the VM shut down at the end even on failure. The key comes from `KILAT_API_KEY` or
 `dopbase run kilat/dev` (never typed or printed). While it runs, watch the desktop on `127.0.0.1:5901` and the step log in the
 terminal. Each run lands in `dist/runs/<stamp>-<model>/` (log, `results.json`, traces, a report page per session, a
 screenshot timeline video, OpenRouter credit before and after); the log, usage, flags and JSON are copied into
