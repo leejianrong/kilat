@@ -132,8 +132,26 @@ $("allow").addEventListener("click", () => answer(true));
 $("deny").addEventListener("click", () => answer(false));
 $("confirm").addEventListener("cancel", (e) => { e.preventDefault(); answer(false); }); // Escape denies
 
+function showMode(mode) {
+  document.body.className = `mode-${mode}`;
+  document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+}
+function showPin(on) { $("pin").setAttribute("aria-pressed", String(on)); }
+document.querySelectorAll(".mode").forEach((b) => b.addEventListener("click", async () => {
+  showMode(b.dataset.mode);
+  await invoke("set_mode", { mode: b.dataset.mode });
+}));
+$("pin").addEventListener("click", async () => {
+  const on = $("pin").getAttribute("aria-pressed") !== "true";
+  try { await invoke("set_pin", { on }); showPin(on); } catch (e) { setState(String(e)); }
+});
+
 listen("kilat-event", (m) => onEvent(JSON.parse(m.payload)));
 (async () => {
+  const w = await invoke("window_state");
+  showMode(w.mode);
+  showPin(w.pinned);
+  if (!w.pin_supported) { $("pin").disabled = true; $("pin").title = "This desktop does not let an app stay on top of other windows."; }
   try {
     const s = await api("GET", "/v1/status");
     setState(`daemon ${s.json.version}`);

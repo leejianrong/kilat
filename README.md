@@ -32,6 +32,7 @@ and low-risk edits, no answer counts as no, and `kilat stop` (or Ctrl-C) ends a 
 git clone https://github.com/leejianrong/kilat && cd kilat
 make testenv-typing     # headless GNOME in a container; expect `run 1 ok` to `run 5 ok` in about two minutes
 make app-demo           # the desktop app on a private display; screenshots in dist/app-demo/
+make app-window-check  # window modes, pin and remembered state, on a private display
 make app-video          # the same as a 40-second captioned mp4, dist/app-demo/kilat-demo.mp4
 ```
 

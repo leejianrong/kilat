@@ -10,6 +10,12 @@
 <header>
   <h1>Kilat</h1>
   <span id="state" role="status">connecting…</span>
+  <span class="tools">
+    <button id="pin" type="button" aria-pressed="false" title="Keep on top">Pin</button>
+    <button class="mode" type="button" data-mode="pill" title="Pill">▭</button>
+    <button class="mode" type="button" data-mode="chat" title="Chat">▯</button>
+    <button class="mode" type="button" data-mode="full" title="Full">▣</button>
+  </span>
 </header>
 <form id="task-form">
   <input id="task" autocomplete="off" placeholder="What should Kilat do?" aria-label="Task">
