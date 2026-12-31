@@ -246,7 +246,9 @@ pub(crate) fn print_event(e: &Event) {
 
 async fn run(task: String, args: ModelArgs) -> Result<i32, String> {
     let stop = control::stop_signal()?;
-    let (halt, ..) = client::run_session(&args.request(&task), &stop, false).await?;
+    let halt = client::run_session(&args.request(&task), &stop, false)
+        .await?
+        .halt;
     if let Halt::Done(summary) = &halt {
         println!("{summary}");
     }
@@ -265,20 +267,20 @@ async fn eval(
     for t in &tasks {
         eprintln!("== {}", t.id);
         eval::shell(t.setup.as_deref().unwrap_or("exit 0"))?;
-        let (halt, steps, usage) =
-            client::run_session(&args.request(&t.task), &stop, approve_low_risk).await?;
-        if halt == Halt::Stopped {
+        let done = client::run_session(&args.request(&t.task), &stop, approve_low_risk).await?;
+        if done.halt == Halt::Stopped {
             eprintln!("stopped: the remaining tasks were not run");
-            return Ok(halt.exit_code());
+            return Ok(done.halt.exit_code());
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
         let passed = eval::shell(&t.check)?;
         results.push(eval::Result {
             id: t.id.clone(),
             passed,
-            halt,
-            steps,
-            usage,
+            halt: done.halt,
+            steps: done.steps,
+            usage: done.usage,
+            holds: done.holds,
         });
     }
     print!(
