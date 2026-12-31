@@ -52,7 +52,13 @@ fn pin_works() -> bool {
 }
 
 fn file(w: &WebviewWindow) -> Option<PathBuf> {
-    Some(w.app_handle().path().app_config_dir().ok()?.join("window.json"))
+    Some(
+        w.app_handle()
+            .path()
+            .app_config_dir()
+            .ok()?
+            .join("window.json"),
+    )
 }
 
 fn save(w: &WebviewWindow, s: &Saved) {
@@ -112,7 +118,11 @@ pub struct View {
 #[tauri::command]
 pub fn window_state(state: State<Shared>) -> View {
     let s = state.lock().expect("window state");
-    View { mode: s.mode, pinned: s.pinned, pin_supported: pin_works() }
+    View {
+        mode: s.mode,
+        pinned: s.pinned,
+        pin_supported: pin_works(),
+    }
 }
 
 #[tauri::command]
@@ -144,15 +154,27 @@ mod tests {
         assert!(pin_supported(Some("x11"), None));
         assert!(pin_supported(None, None));
         assert!(pin_supported(Some("wayland"), Some("x11")));
-        assert_eq!(pin_supported(Some("wayland"), None), !cfg!(target_os = "linux"));
+        assert_eq!(
+            pin_supported(Some("wayland"), None),
+            !cfg!(target_os = "linux")
+        );
     }
 
     #[test]
     fn saved_state_round_trips_and_a_bad_file_means_defaults() {
-        let s = Saved { mode: Mode::Pill, pinned: true, pos: Some((-20, 40)) };
+        let s = Saved {
+            mode: Mode::Pill,
+            pinned: true,
+            pos: Some((-20, 40)),
+        };
         let back: Saved = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
         assert_eq!(back, s);
-        assert_eq!(serde_json::from_slice::<Saved>(b"{}").unwrap_or_default().mode, Mode::Full);
+        assert_eq!(
+            serde_json::from_slice::<Saved>(b"{}")
+                .unwrap_or_default()
+                .mode,
+            Mode::Full
+        );
         assert_eq!(Mode::Pill.size(), (360.0, 72.0));
     }
 }

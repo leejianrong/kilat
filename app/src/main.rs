@@ -181,7 +181,14 @@ async fn stop_active() {
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![api, image, watch, window::window_state, window::set_mode, window::set_pin])
+        .invoke_handler(tauri::generate_handler![
+            api,
+            image,
+            watch,
+            window::window_state,
+            window::set_mode,
+            window::set_pin
+        ])
         .setup(|app| {
             window::restore(&app.get_webview_window("main").expect("main window"));
             let menu = Menu::with_items(
