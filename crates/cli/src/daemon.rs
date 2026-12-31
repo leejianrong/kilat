@@ -316,6 +316,10 @@ async fn start(State(app): State<Shared>, Json(mut req): Json<RunRequest>) -> Re
             "no model is set: run `kilat settings set --model NAME`",
         );
     }
+    if let Some(p) = stored.profiles.get(&req.model) {
+        req.no_tools |= p.no_tools;
+        req.relative_coords |= p.relative_coords;
+    }
     let resolved = Stored {
         base_url: Some(req.base_url.clone()),
         model: Some(req.model.clone()),
@@ -383,7 +387,7 @@ async fn get_settings(State(app): State<Shared>) -> Json<Value> {
     let s = app.settings.lock().unwrap().clone();
     let mut body = json!({
         "base_url": s.base_url, "model": s.model, "no_tools": s.no_tools,
-        "has_key": s.key_stored, "acknowledged": s.acknowledged,
+        "has_key": s.key_stored, "acknowledged": s.acknowledged, "profiles": s.profiles,
     });
     if !s.acknowledged {
         body["privacy_notice"] = json!(settings::PRIVACY_NOTICE);
@@ -398,6 +402,15 @@ struct SettingsBody {
     model: Option<String>,
     no_tools: Option<bool>,
     api_key: Option<String>,
+    /// Changes one model's profile: `{ "model": "x", "relative_coords": true }`; absent flags stay as they are.
+    profile: Option<ProfileBody>,
+}
+
+#[derive(Deserialize)]
+struct ProfileBody {
+    model: String,
+    relative_coords: Option<bool>,
+    no_tools: Option<bool>,
 }
 
 async fn put_settings(State(app): State<Shared>, Json(b): Json<SettingsBody>) -> Response {
@@ -410,6 +423,11 @@ async fn put_settings(State(app): State<Shared>, Json(b): Json<SettingsBody>) ->
         new.model = blank_is_none(v);
     }
     new.no_tools = b.no_tools.unwrap_or(new.no_tools);
+    if let Some(p) = b.profile {
+        let saved = new.profiles.entry(p.model).or_default();
+        saved.relative_coords = p.relative_coords.unwrap_or(saved.relative_coords);
+        saved.no_tools = p.no_tools.unwrap_or(saved.no_tools);
+    }
     if let Err(e) = new.validate() {
         return error(StatusCode::UNPROCESSABLE_ENTITY, &e);
     }
@@ -876,6 +894,21 @@ mod tests {
         );
         assert_eq!(req.api_key.as_deref(), Some("sk-top-secret"));
         assert!(!format!("{req:?}").contains("sk-top-secret"));
+        wait_ended(&app, &id).await;
+
+        // A model's profile switches its quirks on for that model only.
+        let (code, _) =
+            put(json!({ "profile": { "model": "qwen-vl", "relative_coords": true } })).await;
+        assert_eq!(code, StatusCode::NO_CONTENT);
+        let id = start_ok_with(&app, json!({ "task": "t", "model": "qwen-vl" })).await;
+        let req = seen.lock().unwrap().take().unwrap();
+        assert!(req.relative_coords, "profile applies to its model");
+        wait_ended(&app, &id).await;
+        let id = start_ok_with(&app, json!({ "task": "t" })).await;
+        assert!(
+            !seen.lock().unwrap().take().unwrap().relative_coords,
+            "and not to others"
+        );
         wait_ended(&app, &id).await;
 
         // A value in the request wins over the saved one; clearing the key removes it.

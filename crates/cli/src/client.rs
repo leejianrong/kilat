@@ -238,8 +238,21 @@ pub async fn settings_show() -> Result<String, String> {
     ensure_daemon().await?;
     let (_, b) = call("GET", "/v1/settings", None).await?;
     let text = |k: &str| b[k].as_str().unwrap_or("(not set)").to_owned();
+    let profiles: String = b["profiles"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(m, p)| {
+            let on = |k: &str| p[k].as_bool() == Some(true);
+            format!(
+                "\nprofile {m}: relative coordinates {}, tool calls {}",
+                if on("relative_coords") { "on" } else { "off" },
+                if on("no_tools") { "off" } else { "on" }
+            )
+        })
+        .collect();
     Ok(format!(
-        "base URL: {}\nmodel: {}\ntool calls: {}\nAPI key: {}\nprivacy notice accepted: {}",
+        "base URL: {}\nmodel: {}\ntool calls: {}\nAPI key: {}\nprivacy notice accepted: {}{profiles}",
         b["base_url"].as_str().unwrap_or(settings::DEFAULT_BASE_URL),
         text("model"),
         if b["no_tools"].as_bool() == Some(true) {

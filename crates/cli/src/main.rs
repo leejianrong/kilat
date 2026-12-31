@@ -116,6 +116,15 @@ enum SettingsCmd {
         #[arg(long)]
         no_tools: Option<bool>,
     },
+    /// Remember how a model has to be talked to; it applies whenever that model runs.
+    Profile {
+        model: String,
+        /// true if it answers with coordinates on a 1000x1000 grid (Qwen-VL).
+        #[arg(long)]
+        relative_coords: Option<bool>,
+        #[arg(long)]
+        no_tools: Option<bool>,
+    },
     /// Save the API key in the keyring. Read from a hidden prompt, or from standard input when piped; never an argument.
     SetKey,
     /// Remove the saved API key.
@@ -506,6 +515,15 @@ async fn settings_cmd(action: Option<SettingsCmd>) -> Result<(), String> {
             client::settings_set(
                 serde_json::json!({ "base_url": base_url, "model": model, "no_tools": no_tools }),
             )
+            .await
+        }
+        Some(SettingsCmd::Profile {
+            model,
+            relative_coords,
+            no_tools,
+        }) => {
+            client::settings_set(serde_json::json!({ "profile": {
+                "model": model, "relative_coords": relative_coords, "no_tools": no_tools } }))
             .await
         }
         Some(SettingsCmd::SetKey) => {
