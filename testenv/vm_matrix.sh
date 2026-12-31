@@ -9,6 +9,10 @@ set -uo pipefail
 cd "$(dirname "$0")"
 [ $# -gt 0 ] || { sed -n 5,8p "$0" | cut -c3-; exit 2; }
 export REPEAT=${REPEAT:-3}
+# Cheap checks first: key valid, models allowed, enough credit left. Nothing is booted or spent if this fails.
+KEY_CMD=(bash -c 'printf %s "${KILAT_API_KEY:-$OPENROUTER_API_KEY}"')
+[ -n "${KILAT_API_KEY:-}" ] || KEY_CMD=(dopbase run kilat/dev -- "${KEY_CMD[@]}")
+"${KEY_CMD[@]}" | python3 preflight.py --repeat "$REPEAT" "$@" || exit 1
 trap './vm.sh down' EXIT
 fail=0
 for spec in "$@"; do
