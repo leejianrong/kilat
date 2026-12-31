@@ -1,0 +1,57 @@
+== calculator
+started the daemon (log: /tmp/state/kilat/daemon.log)
+session 1798695011741; trace: /tmp/state/kilat/sessions/1798695011741/trace.jsonl
+ 1. Click digit 1 on the calculator {"action":"click","x":160,"y":495,"button":"left","double":false}
+ 2. Click digit 7 to form 17 {"action":"click","x":239,"y":400,"button":"left","double":false}
+ 3. invalid reply: the reply held no valid action
+ 4. Delete the incorrect digit 8 to fix the entry {"action":"key","keys":"BackSpace"}
+ 5. Click digit 7 to enter 17 {"action":"click","x":160,"y":400,"button":"left","double":false}
+ 6. Click multiplication button to start multiplying {"action":"click","x":364,"y":450,"button":"left","double":false}
+ 7. Enter digit 2 of the second number {"action":"click","x":230,"y":496,"button":"left","double":false}
+ 8. Enter digit 3 to form 23 {"action":"click","x":297,"y":496,"button":"left","double":false}
+ 9. invalid reply: the reply held no valid action
+10. Click equals to compute the result {"action":"click","x":432,"y":519,"button":"left","double":false}
+11. invalid reply: the reply held no valid action
+12. done: Computed 17 × 23 in the Calculator, which equals 391 (displayed as "17×23 = 391").
+12. finished
+== files
+session 1798695054574; trace: /tmp/state/kilat/sessions/1798695054574/trace.jsonl
+ 1. Navigate to the Documents folder in the Files app. {"action":"click","x":200,"y":265,"button":"left","double":false}
+ 2. invalid reply: the reply held no valid action
+ 3. invalid reply: the reply held no valid action
+ 4. invalid reply: the reply held no valid action
+ 4. failed: the model kept sending invalid actions
+== settings
+session 1798695072145; trace: /tmp/state/kilat/sessions/1798695072145/trace.jsonl
+ 1. Dismiss the Ubuntu upgrade notification dialog so I can access Settings. {"action":"click","x":166,"y":163,"button":"left","double":false}
+ 2. invalid reply: point (1306, 59) is outside the screenshot
+ 3. Dismiss the decline dialog by clicking OK. {"action":"click","x":948,"y":467,"button":"left","double":false}
+ 4. invalid reply: the reply held no valid action
+ 5. Open the Settings application from the dock {"action":"click","x":31,"y":264,"button":"left","double":false}
+ 6. Dismiss the authentication dialog by clicking Cancel, since it's unrelated to Settings. {"action":"click","x":534,"y":570,"button":"left","double":false}
+ 7. invalid reply: the reply held no valid action
+ 8. Open the Activities overview to search for Settings {"action":"click","x":25,"y":14,"button":"left","double":false}
+ 9. Search for Settings in the activities overview {"action":"type","text":"Settings"}
+10. Launch the Settings application {"action":"click","x":672,"y":190,"button":"left","double":false}
+11. Wait for Settings window to appear {"action":"wait","ms":2000}
+12. Open the Appearance settings section {"action":"click","x":156,"y":382,"button":"left","double":false}
+13. Select the Dark style option {"action":"click","x":777,"y":284,"button":"left","double":false}
+14. Wait for the theme to apply and confirm selection {"action":"wait","ms":1500}
+15. done: Appearance style switched to Dark; the UI is now in dark mode.
+15. finished
+== firefox
+session 1798695142640; trace: /tmp/state/kilat/sessions/1798695142640/trace.jsonl
+ 1. Focus the address bar to enter the URL {"action":"click","x":599,"y":96,"button":"left","double":false}
+ 2. Type the target URL into the address bar {"action":"type","text":"http://localhost:8123/kilat-ok"}
+ 3. invalid reply: unknown key or combo '["Enter"]'; use names like Enter, Tab, Escape, F5 or combos like ctrl+l
+ 4. Submit the URL in the address bar to navigate to it {"action":"key","keys":"Enter"}
+ 5. Reload the page after failed session restore by pressing Enter in the address bar again {"action":"key","keys":"Enter"}
+ 6. done: Opened http://localhost:8123/kilat-ok in Firefox; the local server responded with an "Error response" page (HTTP 404 - File not found), so the address itself is reachable but the requested path does not exist on that server.
+ 6. finished
+model: qwen/qwen4-35b-a3b
+PASS  calculator               done, 12 steps, 43.7k in / 1.3k out
+FAIL  files                    failed, 4 steps, 10.4k in / 0.5k out
+PASS  settings                 done, 15 steps, 58.7k in / 1.6k out
+PASS  firefox                  done, 6 steps, 21.8k in / 0.9k out
+total: 134.6k in / 4.3k out
+passed 3/4 (75%)

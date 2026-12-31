@@ -1,0 +1,32 @@
+== calculator
+started the daemon (log: /tmp/state/kilat/daemon.log)
+session 1798696510917; trace: /tmp/state/kilat/sessions/1798696510917/trace.jsonl
+ 1. invalid reply: the reply held no valid action
+ 2. invalid reply: the reply held no valid action
+ 3. invalid reply: the reply held no valid action
+ 3. failed: the model kept sending invalid actions
+== files
+session 1798696527860; trace: /tmp/state/kilat/sessions/1798696527860/trace.jsonl
+ 1. invalid reply: the reply held no valid action
+ 2. invalid reply: the reply held no valid action
+ 3. invalid reply: the reply held no valid action
+ 3. failed: the model kept sending invalid actions
+== settings
+session 1798696544342; trace: /tmp/state/kilat/sessions/1798696544342/trace.jsonl
+ 1. invalid reply: the reply held no valid action
+ 2. invalid reply: the reply held no valid action
+ 3. invalid reply: the reply held no valid action
+ 3. failed: the model kept sending invalid actions
+== firefox
+session 1798696567250; trace: /tmp/state/kilat/sessions/1798696567250/trace.jsonl
+ 1. invalid reply: the reply held no valid action
+ 2. invalid reply: the reply held no valid action
+ 3. invalid reply: the reply held no valid action
+ 3. failed: the model kept sending invalid actions
+model: qwen/qwen3-vl-235b-a22b-instruct
+FAIL  calculator               failed, 3 steps, 7.7k in / 0.2k out
+FAIL  files                    failed, 3 steps, 7.6k in / 0.2k out
+FAIL  settings                 failed, 3 steps, 7.6k in / 0.2k out
+FAIL  firefox                  failed, 3 steps, 7.6k in / 0.2k out
+total: 30.5k in / 0.7k out
+passed 0/4 (0%)

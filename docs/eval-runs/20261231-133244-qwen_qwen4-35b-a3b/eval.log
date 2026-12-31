@@ -1,0 +1,55 @@
+== calculator
+started the daemon (log: /tmp/state/kilat/daemon.log)
+session 1798695172439; trace: /tmp/state/kilat/sessions/1798695172439/trace.jsonl
+ 1. Press the digit 1 on the calculator keypad. {"action":"click","x":109,"y":457,"button":"left","double":false}
+ 2. invalid reply: the reply held no valid action
+ 3. Enter the digit 7 to complete the number 17. {"action":"click","x":86,"y":363,"button":"left","double":false}
+ 4. Press the multiplication key. {"action":"click","x":312,"y":410,"button":"left","double":false}
+ 5. Enter the digit 2 as the first digit of 23. {"action":"click","x":180,"y":459,"button":"left","double":false}
+ 6. Enter the digit 3 to complete 23. {"action":"click","x":246,"y":459,"button":"left","double":false}
+ 7. Press equals to get the result of 17×23. {"action":"click","x":382,"y":483,"button":"left","double":false}
+ 8. invalid reply: the reply held no valid action
+ 9. invalid reply: the reply held no valid action
+10. done: Worked out 17 × 23 in the Calculator; the result shown is 391.
+10. finished
+== files
+session 1798695220774; trace: /tmp/state/kilat/sessions/1798695220774/trace.jsonl
+ 1. Navigate to the Documents folder {"action":"click","x":115,"y":221,"button":"left","double":false}
+ 2. test keyboard shortcut for new folder to see if dialog opens (will verify result) {"action":"type","text":"reports"}
+ 3. invalid reply: the reply held no valid action
+ 4. Close the search bar {"action":"click","x":932,"y":55,"button":"left","double":false}
+ 5. open the Files app {"action":"click","x":33,"y":133,"button":"left","double":false}
+ 6. invalid reply: the reply held no valid action
+ 7. Open the Documents folder {"action":"click","x":514,"y":140,"button":"left","double":true}
+ 8. invalid reply: unknown key or combo '["ctrl", "shift", "n"]'; use names like Enter, Tab, Escape, F5 or combos like ctrl+l
+ 9. open new folder dialog {"action":"key","keys":"ctrl+shift+n"}
+10. type folder name {"action":"type","text":"reports"}
+11. Create the new folder named reports {"action":"click","x":688,"y":257,"button":"left","double":false}
+12. done: Created the "reports" folder inside Documents, visible in the Files window.
+12. finished
+== settings
+session 1798695271627; trace: /tmp/state/kilat/sessions/1798695271627/trace.jsonl
+ 1. Open the system menu to access Settings {"action":"click","x":1255,"y":14,"button":"left","double":false}
+ 2. invalid reply: the reply held no valid action
+ 3. Open the system settings from the quick menu gear button {"action":"click","x":959,"y":76,"button":"left","double":false}
+ 4. Open Settings application {"action":"click","x":34,"y":265,"button":"left","double":false}
+ 5. Select the Dark style option {"action":"click","x":778,"y":286,"button":"left","double":false}
+ 6. invalid reply: the reply held no valid action
+ 7. done: Dark style selected in Settings > Appearance; interface is now dark.
+ 7. finished
+== firefox
+session 1798695304319; trace: /tmp/state/kilat/sessions/1798695304319/trace.jsonl
+ 1. focus the address bar {"action":"click","x":660,"y":96,"button":"left","double":false}
+ 2. type the URL in the address bar {"action":"type","text":"http://localhost:8123/kilat-ok"}
+ 3. invalid reply: the reply held no valid action
+ 4. navigate to the typed URL {"action":"key","keys":"Enter"}
+ 5. wait for the page to load {"action":"wait","ms":2000}
+ 6. done: Opened http://localhost:8123/kilat-ok in Firefox; the local server responded with an "Error response" page (404 - File not found).
+ 6. finished
+model: qwen/qwen4-35b-a3b
+PASS  calculator               done, 10 steps, 34.9k in / 1.0k out
+PASS  files                    done, 12 steps, 45.3k in / 1.8k out
+PASS  settings                 done, 7 steps, 22.7k in / 0.9k out
+PASS  firefox                  done, 6 steps, 20.5k in / 0.7k out
+total: 123.4k in / 4.4k out
+passed 4/4 (100%)

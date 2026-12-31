@@ -1,0 +1,63 @@
+== calculator
+started the daemon (log: /tmp/state/kilat/daemon.log)
+session 1798692216034; trace: /tmp/state/kilat/sessions/1798692216034/trace.jsonl
+ 1. invalid reply: the reply held no valid action
+ 2. Dismiss the Ubuntu upgrade dialog so it doesn't block the calculator display {"action":"click","x":216,"y":213,"button":"left","double":false}
+ 3. Acknowledge the info dialog by clicking OK {"action":"click","x":947,"y":466,"button":"left","double":false}
+ 4. Enter 1 as the first digit of 17 {"action":"click","x":109,"y":449,"button":"left","double":false}
+ 5. Enter 7 to make 17 {"action":"click","x":109,"y":351,"button":"left","double":false}
+ 6. Press the multiplication operator {"action":"click","x":312,"y":400,"button":"left","double":false}
+ 7. Enter 2 as the first digit of 23 {"action":"click","x":175,"y":449,"button":"left","double":false}
+ 8. Enter 3 to complete 23 {"action":"click","x":246,"y":449,"button":"left","double":false}
+ 9. Press equals to compute 17 x 23 {"action":"click","x":383,"y":469,"button":"left","double":false}
+10. invalid reply: the reply held no valid action
+11. done: The Calculator shows that 17 × 23 = 391, completing the task.
+11. finished
+== files
+session 1798692270811; trace: /tmp/state/kilat/sessions/1798692270811/trace.jsonl
+ 1. Navigate to the Documents folder {"action":"click","x":119,"y":271,"button":"left","double":false}
+ 2. invalid reply: the reply held no valid action
+ 3. Navigate to the Documents folder by clicking on it in the sidebar {"action":"click","x":151,"y":218,"button":"left","double":false}
+ 4. open the hamburger/options menu to find New Folder option {"action":"click","x":224,"y":57,"button":"left","double":false}
+ 5. open context menu in Documents folder {"action":"click","x":770,"y":67,"button":"left","double":false}
+ 6. open context menu to find New Folder option {"action":"click","x":930,"y":57,"button":"left","double":false}
+ 7. reopen Files app from the dock {"action":"click","x":33,"y":131,"button":"left","double":false}
+ 8. open Documents folder via sidebar {"action":"click","x":151,"y":218,"button":"left","double":false}
+ 9. invalid reply: the reply held no valid action
+10. open context menu in Documents to create new folder {"action":"click","x":608,"y":600,"button":"right","double":false}
+11. click New Folder in context menu {"action":"click","x":679,"y":250,"button":"left","double":false}
+12. check whether new folder appears in Documents {"action":"wait","ms":1000}
+13. invalid reply: the reply held no valid action
+14. invalid reply: the reply held no valid action
+15. drag the stray New Folder into the Documents window {"action":"drag","from_x":672,"from_y":595,"to_x":600,"to_y":400}
+15. out of steps
+== settings
+session 1798692349140; trace: /tmp/state/kilat/sessions/1798692349140/trace.jsonl
+ 1. Open the Settings application from the dock {"action":"click","x":27,"y":264,"button":"left","double":false}
+ 2. invalid reply: the reply held no valid action
+ 3. Dismiss the unrelated authentication dialog {"action":"click","x":536,"y":571,"button":"left","double":false}
+ 4. Check if Settings window opened {"action":"wait","ms":1000}
+ 5. Try opening the Settings icon in the dock again {"action":"click","x":27,"y":264,"button":"left","double":false}
+ 6. Wait for the Settings window to appear {"action":"wait","ms":1500}
+ 7. invalid reply: unknown key or combo '["command"]'; use names like Enter, Tab, Escape, F5 or combos like ctrl+l
+ 8. invalid reply: the reply held no valid action
+ 9. invalid reply: unknown key or combo '["super"]'; use names like Enter, Tab, Escape, F5 or combos like ctrl+l
+ 9. failed: the model kept sending invalid actions
+== firefox
+session 1798692403553; trace: /tmp/state/kilat/sessions/1798692403553/trace.jsonl
+ 1. focus the address bar to type the URL {"action":"click","x":670,"y":94,"button":"left","double":false}
+ 2. enter the target URL in the address bar {"action":"type","text":"http://localhost:8123/kilat-ok"}
+ 3. invalid reply: unknown key or combo '["Enter"]'; use names like Enter, Tab, Escape, F5 or combos like ctrl+l
+ 4. load the URL in the address bar {"action":"key","keys":"Enter"}
+ 5. navigate to the URL typed in the address bar {"action":"key","keys":"Enter"}
+ 6. reload the page to confirm the response for the requested URL {"action":"key","keys":"ctrl+r"}
+ 7. invalid reply: the reply held no valid action
+ 8. done: Opened http://localhost:8123/kilat-ok in Firefox. The local server responded with an error page (Error code 404 - File not found), so the address exists but has no content on the server.
+ 8. finished
+model: qwen/qwen4-35b-a3b
+PASS  calculator               done, 11 steps, 41.6k in / 1.2k out
+FAIL  files                    out of steps, 15 steps, 59.4k in / 3.3k out
+FAIL  settings                 failed, 9 steps, 30.2k in / 0.9k out
+PASS  firefox                  done, 8 steps, 29.2k in / 1.1k out
+total: 160.4k in / 6.4k out
+passed 2/4 (50%)

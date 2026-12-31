@@ -1,0 +1,35 @@
+== calculator
+started the daemon (log: /tmp/state/kilat/daemon.log)
+session 1798696174803; trace: /tmp/state/kilat/sessions/1798696174803/trace.jsonl
+ 1. Click the number 1 button on the calculator {"action":"click","x":90,"y":494,"button":"left","double":false}
+ 2. Click the number 7 button to enter 17 {"action":"click","x":90,"y":420,"button":"left","double":false}
+ 3. Clear the calculator display {"action":"click","x":90,"y":346,"button":"left","double":false}
+ 4. Click the C button to clear the display {"action":"click","x":90,"y":272,"button":"left","double":false}
+ 5. Clear the calculator display by clicking C {"action":"click","x":90,"y":272,"button":"left","double":false}
+ 6. Click the C button to clear the display {"action":"click","x":90,"y":272,"button":"left","double":false}
+ 7. Press Escape to clear the calculator display {"action":"key","keys":"Escape"}
+ 8. Click the number 1 button {"action":"click","x":90,"y":494,"button":"left","double":false}
+ 9. Click the number 1 button to enter 1 {"action":"click","x":90,"y":494,"button":"left","double":false}
+10. Click C to clear the calculator display before entering numbers {"action":"click","x":90,"y":272,"button":"left","double":false}
+11. Click the C button to clear the calculator display {"action":"click","x":75,"y":272,"button":"left","double":false}
+12. held: the safety check failed: model endpoint unavailable: HTTP 429 Too Many Requests: {"error":{"message":"Provider returned error","code":429,"metadata":{"raw":"deepseek/deepseek-v4-flash-vision-exp is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok","provider_name":"DeepInfra","is_byok":false,"provider_error_code":"engine_overloaded","limit_source":"upstream_provider_shared_pool","remedy_hint":"Retry shortly, add your own provider key to use your own limits (https://openrouter.ai/workspaces/default/byok), or route to another provider with provider routing: https://openrouter.ai/docs/features/provider-routing."}},"user_id":"user_3I3BxSoyZSnNBHSzbAQXdNaMD7z"}
+   (approved: the model rated it Low)
+12. allowed
+12. Click the number 1 button {"action":"click","x":90,"y":494,"button":"left","double":false}
+13. failed: model endpoint unavailable: HTTP 429 Too Many Requests: {"error":{"message":"Provider returned error","code":429,"metadata":{"raw":"deepseek/deepseek-v4-flash-vision-exp is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok","provider_name":"DeepInfra","is_byok":false,"provider_error_code":"engine_overloaded","limit_source":"upstream_provider_shared_pool","remedy_hint":"Retry shortly, add your own provider key to use your own limits (https://openrouter.ai/workspaces/default/byok), or route to another provider with provider routing: https://openrouter.ai/docs/features/provider-routing."}},"user_id":"user_3I3BxSoyZSnNBHSzbAQXdNaMD7z"}
+== files
+session 1798696337656; trace: /tmp/state/kilat/sessions/1798696337656/trace.jsonl
+ 1. failed: model endpoint unavailable: HTTP 429 Too Many Requests: {"error":{"message":"Provider returned error","code":429,"metadata":{"raw":"deepseek/deepseek-v4-flash-vision-exp is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok","provider_name":"DeepInfra","is_byok":false,"provider_error_code":"engine_overloaded","limit_source":"upstream_provider_shared_pool","remedy_hint":"Retry shortly, add your own provider key to use your own limits (https://openrouter.ai/workspaces/default/byok), or route to another provider with provider routing: https://openrouter.ai/docs/features/provider-routing."}},"user_id":"user_3I3BxSoyZSnNBHSzbAQXdNaMD7z"}
+== settings
+session 1798696347040; trace: /tmp/state/kilat/sessions/1798696347040/trace.jsonl
+ 1. failed: model endpoint unavailable: HTTP 429 Too Many Requests: {"error":{"message":"Provider returned error","code":429,"metadata":{"raw":"deepseek/deepseek-v4-flash-vision-exp is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok","provider_name":"DeepInfra","is_byok":false,"provider_error_code":"engine_overloaded","limit_source":"upstream_provider_shared_pool","remedy_hint":"Retry shortly, add your own provider key to use your own limits (https://openrouter.ai/workspaces/default/byok), or route to another provider with provider routing: https://openrouter.ai/docs/features/provider-routing."}},"user_id":"user_3I3BxSoyZSnNBHSzbAQXdNaMD7z"}
+== firefox
+session 1798696361898; trace: /tmp/state/kilat/sessions/1798696361898/trace.jsonl
+ 1. failed: model endpoint unavailable: HTTP 429 Too Many Requests: {"error":{"message":"Provider returned error","code":429,"metadata":{"raw":"deepseek/deepseek-v4-flash-vision-exp is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok","provider_name":"DeepInfra","is_byok":false,"provider_error_code":"engine_overloaded","limit_source":"upstream_provider_shared_pool","remedy_hint":"Retry shortly, add your own provider key to use your own limits (https://openrouter.ai/workspaces/default/byok), or route to another provider with provider routing: https://openrouter.ai/docs/features/provider-routing."}},"user_id":"user_3I3BxSoyZSnNBHSzbAQXdNaMD7z"}
+model: deepseek/deepseek-v4-flash-vision-exp
+FAIL  calculator               failed, 13 steps, 32.2k in / 6.3k out
+FAIL  files                    failed, 1 steps, 0.0k in / 0.0k out
+FAIL  settings                 failed, 1 steps, 0.0k in / 0.0k out
+FAIL  firefox                  failed, 1 steps, 0.0k in / 0.0k out
+total: 32.2k in / 6.3k out
+passed 0/4 (0%)
