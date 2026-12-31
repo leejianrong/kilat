@@ -1,0 +1,25 @@
+#!/bin/bash
+# Copyright 2026 Kilat contributors
+# SPDX-License-Identifier: Apache-2.0
+# KIL-88 on a private Xvfb: pick the pill, pin it, quit, start again, and expect the pill size and the pin back.
+# Never touches your desktop. Needs `make build && (cd app && cargo build)` first.
+set -eu
+cd "$(dirname "$0")/.."
+BIN=$PWD/target/debug; APP=$PWD/app/target/debug/kilat-app
+T=$(mktemp -d); chmod 700 "$T"; PIDS=()
+trap 'kill "${PIDS[@]}" 2>/dev/null || true; rm -rf "${T:?}"' EXIT
+export DISPLAY=:97 XDG_SESSION_TYPE=x11 GDK_BACKEND=x11 WEBKIT_DISABLE_COMPOSITING_MODE=1
+export XDG_CONFIG_HOME=$T/config XDG_STATE_HOME=$T/state XDG_RUNTIME_DIR=$T/run PATH=$BIN:$PATH KILAT_API_KEY=demo
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR"
+Xvfb :97 -screen 0 1280x800x24 >/dev/null 2>&1 & PIDS+=($!)
+sleep 1
+size() { xwininfo -root -tree | awk '/"Kilat"|kilat-app/ && /[0-9]+x[0-9]+\+/ {print $(NF-1)}' | sed 's/+.*//' | head -1; }
+click() { kilat probe --out "$T/x.jpg" --act "$1" "$2" '' >/dev/null; sleep 1; }
+run() { "$APP" >"$T/app.log" 2>&1 & APPID=$!; PIDS+=($APPID); sleep 6; }
+run; echo "first start: $(size)"
+click 397 27; click 433 27
+after=$(size); echo "pill and pin clicked: $after"
+cat "$XDG_CONFIG_HOME"/dev.kilat.app/window.json; echo
+kill "$APPID"; sleep 1
+run; again=$(size); echo "second start: $again"
+[ "$after" = 360x72 ] && [ "$again" = 360x72 ] && grep -q '"pinned":true' "$XDG_CONFIG_HOME"/dev.kilat.app/window.json && echo "OK" || { echo FAIL; exit 1; }

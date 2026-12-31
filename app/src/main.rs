@@ -4,6 +4,8 @@
 //! The desktop shell (ADR-0002): a window and a tray icon over the daemon's local API. It holds no agent logic. The page
 //! calls `api` for any endpoint, `image` for a step's screenshot and `watch` for the live event stream.
 
+mod window;
+
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -179,8 +181,16 @@ async fn stop_active() {
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![api, image, watch])
+        .invoke_handler(tauri::generate_handler![
+            api,
+            image,
+            watch,
+            window::window_state,
+            window::set_mode,
+            window::set_pin
+        ])
         .setup(|app| {
+            window::restore(&app.get_webview_window("main").expect("main window"));
             let menu = Menu::with_items(
                 app,
                 &[
