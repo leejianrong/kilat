@@ -247,6 +247,7 @@ test. It has to be set on the boot: a running VM has to be shut down and started
 Mailpit, Evince and poppler-utils, then re-saves the snapshot. Local pages live in `testenv/pages/` (shop, report,
 invoice form, wiki) and are served on `127.0.0.1:8124` by `pages_server.py`; it logs GETs to `/tmp/pages.log` and form
 posts to `/tmp/forms.log`. `vm_setup.sh pages` starts both. `make vm-eval SUITE=suite-hard` runs the baseline and oracle
-for `testenv/suite-hard.json` (H1 and H2 so far; the rest follow in KIL-81 onward). `check_office.py` is the guest-side check for
-the LibreOffice tasks. LibreOffice needs `libreoffice-gtk3` on Wayland, and the provisioning script turns off the
+for `testenv/suite-hard.json` (H1 to H4 so far). `check_office.py` is the guest-side check for the LibreOffice tasks and
+`check_tasks.py` for the rest (folder trees, Firefox prefs, later mail and pages). LibreOffice needs `libreoffice-gtk3` on Wayland, and the provisioning script turns off the
 release-upgrade prompt, which otherwise covers the screen in every restore.
+Setup scripts run over ssh, so `env.sh` exports `XDG_CURRENT_DESKTOP`; without it Settings refuses to start.
