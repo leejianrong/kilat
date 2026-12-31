@@ -17,8 +17,8 @@ size() { xwininfo -root -tree | awk '/"Kilat"|kilat-app/ && /[0-9]+x[0-9]+\+/ {p
 click() { kilat probe --out "$T/x.jpg" --act "$1" "$2" '' >/dev/null; sleep 1; }
 run() { "$APP" >"$T/app.log" 2>&1 & APPID=$!; PIDS+=($APPID); sleep 6; }
 run; echo "first start: $(size)"
-click 397 27; click 433 27
-after=$(size); echo "pill and pin clicked: $after"
+click 398 26; click 430 26
+mkdir -p dist/app-demo; kilat probe --out dist/app-demo/pill.png >/dev/null; after=$(size); echo "pill and pin clicked: $after"
 cat "$XDG_CONFIG_HOME"/dev.kilat.app/window.json; echo
 kill "$APPID"; sleep 1
 run; again=$(size); echo "second start: $again"
