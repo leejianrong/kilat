@@ -1,0 +1,9 @@
+[
+  {
+    "id": "pages-smoke",
+    "task": "In Firefox, open the address http://localhost:8124/report.html",
+    "setup": "/tmp/vm_setup.sh pages 8",
+    "check": "grep -q 'GET /report.html' /tmp/pages.log",
+    "solve": "curl -s -o /dev/null http://127.0.0.1:8124/report.html; sleep 1"
+  }
+]

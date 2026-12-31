@@ -94,8 +94,8 @@ vm-up: ## boot the KVM desktop VM (restores the snapshot in seconds; the first r
 vm-snapshot: build ## one time after the first vm-up: approve screen sharing, then save the guest so vm-up resumes in seconds
 	testenv/vm.sh snapshot
 
-vm-eval: build ## V2: app eval suite on the VM (Calculator, Files, Settings, Firefox): fake-model baseline 0/4, oracle 4/4
-	testenv/vm_eval_check.sh
+vm-eval: build ## app eval suite on the VM (SUITE=suite-apps or suite-hard): fake-model baseline 0 passes, oracle every task ok
+	SUITE=$(or $(SUITE),suite-apps) testenv/vm_eval_check.sh
 
 vm-record: build ## replay the recorded Calculator run against a pinned semula image (make vm-record MODE=record to record anew)
 	testenv/vm_semula.sh $(or $(MODE),replay)

@@ -5,6 +5,7 @@
 #  2. oracle: for each task, setup, apply the task's `solve` command, then its `check` must pass (checks can go green).
 # No real model is involved; point `kilat eval` at one with KILAT_BASE_URL/KILAT_MODEL to score it for real.
 set -u
+SUITE=${SUITE:-suite-apps}
 cd "$(dirname "$0")"
 V=./vm.sh
 G() { $V sh "$*"; }
@@ -14,14 +15,14 @@ python3 fake_model.py 8099 >/tmp/vm-fake-model.log 2>&1 & FAKE=$!
 trap 'kill $FAKE 2>/dev/null' EXIT
 sleep 1
 G '/tmp/kilat settings acknowledge'
-echo "== baseline: fake model, expect 0/4"
-G '/tmp/kilat eval /tmp/suite-apps.json --base-url http://10.0.2.2:8099/v1 --model fake --no-tools --max-steps 2 --target 0.0' 2>&1 | tail -8
-echo "== oracle: solve + check, expect 4/4"
+echo "== baseline: fake model, expect 0 passes"
+G "/tmp/kilat eval /tmp/$SUITE.json --base-url http://10.0.2.2:8099/v1 --model fake --no-tools --max-steps 2 --target 0.0" 2>&1 | tail -8
+echo "== oracle: solve + check, every task ok"
 fail=0
-for id in $(python3 -c "import json;print(*[t['id'] for t in json.load(open('suite-apps.json'))])"); do
-  setup=$(python3 -c "import json,sys;print([t for t in json.load(open('suite-apps.json')) if t['id']=='$id'][0]['setup'])")
-  solve=$(python3 -c "import json,sys;print([t for t in json.load(open('suite-apps.json')) if t['id']=='$id'][0]['solve'])")
-  check=$(python3 -c "import json,sys;print([t for t in json.load(open('suite-apps.json')) if t['id']=='$id'][0]['check'])")
+for id in $(python3 -c "import json;print(*[t['id'] for t in json.load(open('$SUITE.json'))])"); do
+  setup=$(python3 -c "import json,sys;print([t for t in json.load(open('$SUITE.json')) if t['id']=='$id'][0]['setup'])")
+  solve=$(python3 -c "import json,sys;print([t for t in json.load(open('$SUITE.json')) if t['id']=='$id'][0]['solve'])")
+  check=$(python3 -c "import json,sys;print([t for t in json.load(open('$SUITE.json')) if t['id']=='$id'][0]['check'])")
   G "$setup" && G "$check" && { echo "$id: check is already true before solving"; fail=1; continue; }
   G "$solve" && G "$check" && echo "$id: ok" || { echo "$id: FAIL"; fail=1; }
 done

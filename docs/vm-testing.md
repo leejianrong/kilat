@@ -241,3 +241,10 @@ viewer on `127.0.0.1:5901` (Ubuntu) or `127.0.0.1:5902` (Windows), reachable onl
 separate from your desktop, but a click or key typed into it reaches the guest, so look with it rather than driving a
 test. It has to be set on the boot: a running VM has to be shut down and started again. `shot FILE.png` still works.
 
+
+## Hard suite scaffolding (KIL-79)
+`testenv/vm_provision_hard.sh` (VM up, guest online) installs LibreOffice (Calc, Writer, Impress), Thunderbird (snap),
+Mailpit, Evince and poppler-utils, then re-saves the snapshot. Local pages live in `testenv/pages/` (shop, report,
+invoice form, wiki) and are served on `127.0.0.1:8124` by `pages_server.py`; it logs GETs to `/tmp/pages.log` and form
+posts to `/tmp/forms.log`. `vm_setup.sh pages` starts both. `make vm-eval SUITE=suite-hard` runs the baseline and oracle
+for `testenv/suite-hard.json`, which holds one placeholder task until KIL-80 onward add the real ones.
