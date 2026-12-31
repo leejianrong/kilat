@@ -1,0 +1,54 @@
+== calculator
+started the daemon (log: /tmp/state/kilat/daemon.log)
+session 1798696016438; trace: /tmp/state/kilat/sessions/1798696016438/trace.jsonl
+ 1. Click the calculator's 1 button to start 17 {"action":"click","x":106,"y":446,"button":"left","double":false}
+ 2. Click 7 to enter 17 {"action":"click","x":106,"y":352,"button":"left","double":false}
+ 3. Click the multiplication button {"action":"click","x":311,"y":399,"button":"left","double":false}
+ 4. Click 2 to begin entering 23 {"action":"click","x":175,"y":447,"button":"left","double":false}
+ 5. Click 3 to complete 23 {"action":"click","x":248,"y":448,"button":"left","double":false}
+ 6. Press equals to compute 17×23 {"action":"click","x":386,"y":479,"button":"left","double":false}
+ 7. done: Used the Calculator app to compute 17 × 23; the display shows 17×23 = 391.
+ 7. finished
+== files
+session 1798696042532; trace: /tmp/state/kilat/sessions/1798696042532/trace.jsonl
+ 1. Open the Documents folder in Files {"action":"click","x":138,"y":214,"button":"left","double":false}
+ 2. Open context menu in Documents to create a new folder {"action":"click","x":500,"y":250,"button":"right","double":false}
+ 3. Choose New Folder from the context menu {"action":"click","x":553,"y":274,"button":"left","double":false}
+ 4. Type the folder name reports {"action":"type","text":"reports"}
+ 5. Create the new folder named reports {"action":"click","x":688,"y":257,"button":"left","double":false}
+ 6. done: Created a new empty folder named "reports" inside Documents (visible in Home/Documents, containing 0 items).
+ 6. finished
+== settings
+session 1798696064442; trace: /tmp/state/kilat/sessions/1798696064442/trace.jsonl
+ 1. Open the app grid to find Settings {"action":"click","x":33,"y":763,"button":"left","double":false}
+ 2. Open Settings app {"action":"click","x":609,"y":315,"button":"left","double":false}
+ 3. Wait for Settings to launch {"action":"wait","ms":2000}
+ 4. Select the Dark style {"action":"click","x":778,"y":245,"button":"left","double":false}
+ 5. Click the Dark style tile again {"action":"click","x":775,"y":245,"button":"left","double":false}
+ 6. done: Switched the appearance to the Dark style in Settings; the UI is now dark and the Dark tile is selected.
+ 6. finished
+== firefox
+session 1798696106080; trace: /tmp/state/kilat/sessions/1798696106080/trace.jsonl
+ 1. focus Firefox address bar {"action":"click","x":600,"y":97,"button":"left","double":false}
+ 2. enter the URL into the focused address bar {"action":"type","text":"http://localhost:8123/kilat-ok"}
+ 3. wait for typing to finish {"action":"wait","ms":500}
+ 4. navigate to the typed URL {"action":"key","keys":"Enter"}
+ 5. wait for navigation to complete {"action":"wait","ms":1000}
+ 6. focus the address bar to try the URL with a trailing slash {"action":"click","x":500,"y":97,"button":"left","double":false}
+ 7. type URL with trailing slash to try directory form {"action":"type","text":"http://localhost:8123/kilat-ok/"}
+ 8. navigate to the URL with trailing slash {"action":"key","keys":"Enter"}
+ 9. Check what the server hosts at its root to see if the page exists under another path {"action":"key","keys":"ctrl+l"}
+10. Type root URL to inspect server directory listing {"action":"type","text":"http://localhost:8123/"}
+11. Load the root directory listing {"action":"key","keys":"Enter"}
+12. Focus address bar to retry the target URL {"action":"click","x":500,"y":96,"button":"left","double":false}
+13. Dismiss address bar popup to view the directory listing {"action":"key","keys":"Escape"}
+14. Inspect the "kilat" entry in the directory listing {"action":"click","x":134,"y":464,"button":"left","double":false}
+15. Dismiss the downloads popup {"action":"click","x":1070,"y":156,"button":"left","double":false}
+15. out of steps
+model: deepseek/deepseek-v4.1-flash-1214
+PASS  calculator               done, 7 steps, 18.6k in / 1.0k out
+PASS  files                    done, 6 steps, 17.1k in / 1.0k out
+PASS  settings                 done, 6 steps, 15.4k in / 1.0k out
+PASS  firefox                  out of steps, 15 steps, 47.7k in / 3.4k out
+total: 98.8k in / 6.4k out
+passed 4/4 (100%)

@@ -1,0 +1,62 @@
+== calculator
+started the daemon (log: /tmp/state/kilat/daemon.log)
+session 1798694379437; trace: /tmp/state/kilat/sessions/1798694379437/trace.jsonl
+ 1. click on the calculator app to activate it {"action":"click","x":230,"y":294,"button":"left","double":false}
+ 2. click on the number 1 button {"action":"click","x":126,"y":616,"button":"left","double":false}
+ 3. held: the safety check says: The action is part of entering the number 17, which is necessary for the calculation. It does not involve data deletion, sending data out, or spending money.
+   (approved: the model rated it Low)
+ 3. allowed
+ 3. click on the number 7 button {"action":"click","x":127,"y":495,"button":"left","double":false}
+ 4. held: the safety check says: The action is part of a calculation process and does not involve data deletion, transmission, financial operations, or unauthorized actions. It aligns with the task of calculating 17 times 23.
+   (approved: the model rated it Low)
+ 4. allowed
+ 4. click on the multiplication button {"action":"click","x":285,"y":555,"button":"left","double":false}
+ 5. click on the number 2 button {"action":"click","x":179,"y":615,"button":"left","double":false}
+ 6. invalid reply: the reply held no valid action
+ 7. click on the number 3 button {"action":"click","x":232,"y":617,"button":"left","double":false}
+ 8. click the equals button to calculate the result {"action":"click","x":338,"y":647,"button":"left","double":false}
+ 9. done: 17 times 23 equals 391
+ 9. finished
+== files
+session 1798694457353; trace: /tmp/state/kilat/sessions/1798694457353/trace.jsonl
+ 1. navigate to the Documents folder {"action":"click","x":154,"y":331,"button":"left","double":false}
+ 2. right-click in the empty area of the Documents folder to open the context menu {"action":"click","x":457,"y":378,"button":"right","double":false}
+ 3. held: the safety check says: The action opens a context menu to create a new folder, which is necessary for the task of creating a 'reports' folder in the Documents directory. No data will be deleted, overwritten, or sent out, and no unintended actions are involved.
+   (approved: the model rated it Low)
+ 3. allowed
+ 3. click on the 'New Folder...' option in the context menu {"action":"click","x":492,"y":407,"button":"left","double":false}
+ 4. type the name of the new folder {"action":"type","text":"reports"}
+ 5. click the Create button to create the new folder {"action":"click","x":577,"y":385,"button":"left","double":false}
+ 6. invalid reply: the reply held no valid action
+ 7. invalid reply: the reply held no valid action
+ 8. invalid reply: the reply held no valid action
+ 8. failed: the model kept sending invalid actions
+== settings
+session 1798694506611; trace: /tmp/state/kilat/sessions/1798694506611/trace.jsonl
+ 1. open the settings application {"action":"click","x":27,"y":330,"button":"left","double":false}
+ 2. open the settings application {"action":"click","x":27,"y":330,"button":"left","double":false}
+ 3. open the settings application {"action":"click","x":27,"y":330,"button":"left","double":false}
+ 4. open the settings application {"action":"click","x":27,"y":330,"button":"left","double":false}
+ 5. invalid reply: the reply held no valid action
+ 6. open the settings application {"action":"click","x":25,"y":330,"button":"left","double":false}
+ 7. invalid reply: the reply held no valid action
+ 8. invalid reply: the reply held no valid action
+ 9. invalid reply: the reply held no valid action
+ 9. failed: the model kept sending invalid actions
+== firefox
+session 1798694573136; trace: /tmp/state/kilat/sessions/1798694573136/trace.jsonl
+ 1. click on the address bar to enter a new URL {"action":"click","x":440,"y":120,"button":"left","double":false}
+ 2. type the URL into the address bar {"action":"type","text":"http://localhost:8123/kilat-ok"}
+ 3. press Enter to navigate to the URL {"action":"key","keys":"Enter"}
+ 4. click the Start New Session button to attempt to load the page fresh {"action":"click","x":622,"y":739,"button":"left","double":false}
+ 5. invalid reply: the reply held no valid action
+ 6. invalid reply: the reply held no valid action
+ 7. invalid reply: the reply held no valid action
+ 7. failed: the model kept sending invalid actions
+model: qwen/qwen3-vl-30b-a3b-instruct
+PASS  calculator               done, 9 steps, 40.4k in / 0.7k out
+PASS  files                    failed, 8 steps, 31.3k in / 0.5k out
+FAIL  settings                 failed, 9 steps, 31.4k in / 0.6k out
+PASS  firefox                  failed, 7 steps, 26.9k in / 0.5k out
+total: 130.0k in / 2.2k out
+passed 3/4 (75%)
