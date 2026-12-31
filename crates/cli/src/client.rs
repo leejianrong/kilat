@@ -8,7 +8,7 @@ use crate::settings;
 use std::process::Stdio;
 use std::time::Duration;
 
-use kilat_core::{Event, Halt, Usage};
+use kilat_core::{Event, Halt, Risk, Usage};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
@@ -161,7 +161,19 @@ async fn ask(id: String, intent: String, action: String, reason: String) {
     let read = BufReader::new(tokio::io::stdin())
         .read_line(&mut line)
         .await;
-    let allowed = read.is_ok() && matches!(line.trim().to_lowercase().as_str(), "y" | "yes");
+    answer(
+        &id,
+        read.is_ok() && matches!(line.trim().to_lowercase().as_str(), "y" | "yes"),
+    )
+    .await;
+}
+
+/// What `--approve-low-risk` may say yes to. The model's own rating of destructive, sending or spending never qualifies.
+fn is_low_risk(risk: Risk) -> bool {
+    matches!(risk, Risk::None | Risk::Low)
+}
+
+async fn answer(id: &str, allowed: bool) {
     // A 409 means the daemon already treated the silence as a no.
     let _ = call(
         "POST",
@@ -243,6 +255,7 @@ pub async fn settings_acknowledge() -> Result<(), String> {
 pub async fn run_session(
     req: &RunRequest,
     stop: &tokio::sync::Notify,
+    approve_low_risk: bool,
 ) -> Result<(Halt, u32, Usage), String> {
     ensure_daemon().await?;
     let payload = serde_json::to_value(req).map_err(|e| e.to_string())?;
@@ -296,8 +309,15 @@ pub async fn run_session(
                 intent,
                 action,
                 reason,
+                risk,
                 ..
             } => {
+                if approve_low_risk && is_low_risk(risk) {
+                    eprintln!("   (approved: the model rated it {risk:?})");
+                    let id = id.clone();
+                    tokio::spawn(async move { answer(&id, true).await });
+                    continue;
+                }
                 let action = serde_json::to_string(&action).unwrap_or_default();
                 tokio::spawn(ask(id.clone(), intent, action, reason));
             }
@@ -328,6 +348,15 @@ pub async fn stop() -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_none_and_low_risk_can_be_approved_unattended() {
+        use super::{is_low_risk, Risk};
+        assert!(is_low_risk(Risk::None) && is_low_risk(Risk::Low));
+        assert!(![Risk::Destructive, Risk::Sending, Risk::Spending]
+            .into_iter()
+            .any(is_low_risk));
+    }
+
     use super::*;
     use crate::daemon::{serve, Env, Scripted};
 
@@ -346,12 +375,13 @@ mod tests {
             base_url: "http://m/v1".into(),
             model: "m".into(),
             no_tools: false,
+            relative_coords: false,
             limits: Default::default(),
             api_key: None,
         };
         let never = tokio::sync::Notify::new();
 
-        let (halt, steps, usage) = run_session(&req("plain"), &never).await.unwrap();
+        let (halt, steps, usage) = run_session(&req("plain"), &never, false).await.unwrap();
         assert_eq!((halt, steps), (Halt::Done("ok".into()), 1));
         assert_eq!((usage.requests, usage.prompt_tokens), (1, 100));
 
@@ -364,7 +394,9 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(code, 201);
-        let err = run_session(&req("second"), &never).await.unwrap_err();
+        let err = run_session(&req("second"), &never, false)
+            .await
+            .unwrap_err();
         assert!(
             err.contains("another kilat run is active")
                 && err.contains(body["id"].as_str().unwrap()),

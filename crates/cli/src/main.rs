@@ -90,6 +90,9 @@ enum Command {
         /// Pass rate needed for exit 0.
         #[arg(long, default_value_t = 0.7)]
         target: f64,
+        /// Nobody is there to answer: say yes to held actions the model rated none or low risk (the rest stay denied).
+        #[arg(long)]
+        approve_low_risk: bool,
         #[command(flatten)]
         model: ModelArgs,
     },
@@ -126,6 +129,9 @@ struct ModelArgs {
     /// The model has no tool calling: ask for the action as JSON text instead.
     #[arg(long)]
     no_tools: bool,
+    /// The model answers with coordinates on a 1000x1000 grid over the screen, not in pixels (Qwen-VL does).
+    #[arg(long)]
+    relative_coords: bool,
     #[command(flatten)]
     limits: Limits,
 }
@@ -137,6 +143,7 @@ impl ModelArgs {
             base_url: self.base_url.clone().unwrap_or_default(),
             model: self.model.clone().unwrap_or_default(),
             no_tools: self.no_tools,
+            relative_coords: self.relative_coords,
             limits: self.limits.clone(),
             api_key: None,
         }
@@ -239,21 +246,27 @@ pub(crate) fn print_event(e: &Event) {
 
 async fn run(task: String, args: ModelArgs) -> Result<i32, String> {
     let stop = control::stop_signal()?;
-    let (halt, ..) = client::run_session(&args.request(&task), &stop).await?;
+    let (halt, ..) = client::run_session(&args.request(&task), &stop, false).await?;
     if let Halt::Done(summary) = &halt {
         println!("{summary}");
     }
     Ok(halt.exit_code())
 }
 
-async fn eval(suite: PathBuf, target: f64, args: ModelArgs) -> Result<i32, String> {
+async fn eval(
+    suite: PathBuf,
+    target: f64,
+    approve_low_risk: bool,
+    args: ModelArgs,
+) -> Result<i32, String> {
     let tasks = eval::load(&suite)?;
     let stop = control::stop_signal()?;
     let mut results = Vec::new();
     for t in &tasks {
         eprintln!("== {}", t.id);
         eval::shell(t.setup.as_deref().unwrap_or("exit 0"))?;
-        let (halt, steps, usage) = client::run_session(&args.request(&t.task), &stop).await?;
+        let (halt, steps, usage) =
+            client::run_session(&args.request(&t.task), &stop, approve_low_risk).await?;
         if halt == Halt::Stopped {
             eprintln!("stopped: the remaining tasks were not run");
             return Ok(halt.exit_code());
@@ -541,8 +554,9 @@ async fn real_main() -> ExitCode {
         Command::Eval {
             suite,
             target,
+            approve_low_risk,
             model,
-        } => finish("eval", eval(suite, target, model).await),
+        } => finish("eval", eval(suite, target, approve_low_risk, model).await),
     }
 }
 

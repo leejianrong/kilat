@@ -21,6 +21,9 @@ const MAX_INVALID: u32 = 2;
 /// Screenshots kept in the history sent to the model; older turns keep their text only.
 const FRAMES_KEPT: usize = 3;
 
+/// Side of the grid a model with relative coordinates answers on.
+const RELATIVE_GRID: u32 = 1000;
+
 #[derive(Debug, Clone, Copy)]
 pub struct Budget {
     pub max_steps: u32,
@@ -29,6 +32,8 @@ pub struct Budget {
     pub confirm_timeout: Duration,
     /// At most this many actions in any one second; 0 means no limit.
     pub max_actions_per_sec: u32,
+    /// The model answers on a 1000x1000 grid over the whole screen (Qwen-VL does) instead of in screenshot pixels.
+    pub relative_coords: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,9 +197,14 @@ pub async fn run<C: Computer, P: Provider, F: Confirmer>(
                 )
             }
         };
+        let (grid_w, grid_h) = if budget.relative_coords {
+            (RELATIVE_GRID, RELATIVE_GRID)
+        } else {
+            (frame.width, frame.height)
+        };
         let scale = Scale {
-            frame_w: frame.width,
-            frame_h: frame.height,
+            frame_w: grid_w,
+            frame_h: grid_h,
             screen_w: frame.screen_width,
             screen_h: frame.screen_height,
         };
@@ -204,7 +214,13 @@ pub async fn run<C: Computer, P: Provider, F: Confirmer>(
         });
         turns.push(Turn {
             image: Some(frame.jpeg),
-            text: observation_text(step, frame.width, frame.height, !turns.is_empty()),
+            text: observation_text(
+                step,
+                frame.width,
+                frame.height,
+                !turns.is_empty(),
+                budget.relative_coords,
+            ),
             reply: None,
         });
 
@@ -379,11 +395,20 @@ fn retry_turn(turns: &mut Vec<Turn>, reply: String, complaint: String) {
     }
 }
 
-fn observation_text(step: u32, w: u32, h: u32, follow_up: bool) -> String {
-    if follow_up {
-        format!("Step {step}: screenshot {w}x{h} after your last action.")
+fn observation_text(step: u32, w: u32, h: u32, follow_up: bool, relative: bool) -> String {
+    let (shot, hint) = if relative {
+        let max = RELATIVE_GRID - 1;
+        (
+            "screenshot".to_owned(),
+            format!(" Give coordinates on a {RELATIVE_GRID}x{RELATIVE_GRID} grid over it: (0, 0) top-left, ({max}, {max}) bottom-right."),
+        )
     } else {
-        format!("Screenshot {w}x{h}.")
+        (format!("screenshot {w}x{h}"), String::new())
+    };
+    if follow_up {
+        format!("Step {step}: {shot} after your last action.{hint}")
+    } else {
+        format!("Screenshot{}.{hint}", &shot["screenshot".len()..])
     }
 }
 
@@ -545,6 +570,7 @@ mod tests {
             max_time: Duration::from_secs(5),
             confirm_timeout: Duration::from_millis(100),
             max_actions_per_sec: 0,
+            relative_coords: false,
         }
     }
 
@@ -612,6 +638,32 @@ mod tests {
             })
             .collect();
         assert_eq!(frames, vec![(1, vec![0]), (2, vec![1])]);
+    }
+
+    #[tokio::test]
+    async fn relative_coordinates_span_the_whole_screen() {
+        // (500, 500) on the 1000x1000 grid is the middle of the 200x100 screen, whatever the frame size.
+        let p = Scripted::new(vec![Ok(click(500, 500)), Ok(click(1000, 0)), Ok(done())]);
+        let b = Budget {
+            relative_coords: true,
+            ..budget()
+        };
+        let (_, computer, events) = go(&p, b).await;
+        assert_eq!(
+            computer.performed,
+            vec![InputAction::Click {
+                x: 100,
+                y: 50,
+                button: MouseButton::Left,
+                count: 1
+            }]
+        );
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, Event::Invalid { problem, .. } if problem.contains("outside"))));
+        assert!(p.seen.borrow()[0]
+            .iter()
+            .any(|m| format!("{m:?}").contains("1000x1000 grid")));
     }
 
     #[tokio::test]
