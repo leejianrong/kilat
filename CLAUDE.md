@@ -22,6 +22,8 @@ keyboard. Rust workspace (`crates/core`, `crates/cli`). Design lives in `PLAN.md
 - Perception (OCR, detector, small VLM) latency and recall: `bench/README.md` (`make bench-*`).
 - Tests that need real apps or a real login session run in a KVM VM (Ubuntu `make vm-up`, Windows 11 `make win-up`, then
   `make vm-eval` / `make win-eval`): read `docs/vm-testing.md` first. `VNC=1` on either `up` lets a human watch on localhost.
+  **Stop the VM (`make vm-down` / `make win-down`) as soon as a run ends and never leave one running idle**: each takes 6 GB
+  of RAM on a shared box (an OOM kill hit another agent).
 - `make app-demo` runs the Tauri app on a private Xvfb with a fake model; never open the app and press Start on the real desktop.
 - `testenv/README` explains the container and its helper scripts (they use Mutter's own D-Bus API, only to approve the
   portal dialog and take screenshots).

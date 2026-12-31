@@ -24,6 +24,11 @@ the cloud-init seed, the overlay disk and the snapshot. Nothing in it is a secre
 
 ## Every day (seconds)
 
+**Never leave a VM running idle.** Each guest holds 6 GB of RAM and 4 vCPUs on a box shared by about 30 agents (an OOM
+kill already took one of them out). Boot it when a task needs it and stop it the moment the run ends: `make vm-down`
+(Ubuntu) or `make win-down` (Windows). Both stop the guest without saving, and the next `up` restores the snapshot in
+seconds, so there is nothing to lose. Check with `pgrep -fa qemu-system` before you finish a session.
+
 ```bash
 make vm-up          # restores the snapshot in about 2 seconds: logged in, consent already granted
 make vm-eval        # the four app tasks: fake-model baseline must be 0/4, then each task's solve must pass (4/4)
