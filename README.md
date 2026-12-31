@@ -34,6 +34,7 @@ make testenv-typing     # headless GNOME in a container; expect `run 1 ok` to `r
 make app-demo           # the desktop app on a private display; screenshots in dist/app-demo/
 make app-window-check  # window modes, pin and remembered state, on a private display
 make app-stop-check     # the global stop key (Ctrl+Alt+Esc) ends a run, on a private display
+make app-seethrough-check  # the agent's screenshot omits the app window; its clicks pass through it
 make app-video          # the same as a 40-second captioned mp4, dist/app-demo/kilat-demo.mp4
 ```
 

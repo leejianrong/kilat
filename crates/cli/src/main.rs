@@ -16,6 +16,7 @@ mod client;
 mod control;
 mod daemon;
 mod eval;
+mod fence;
 mod report;
 mod settings;
 mod transport;
@@ -340,7 +341,10 @@ impl daemon::Launch for Real {
                 })
             };
             let mut pc = match open_computer().await {
-                Ok(pc) => pc,
+                Ok(pc) => fence::Fenced {
+                    inner: pc,
+                    fence: &s.fence,
+                },
                 Err(e) => return fail(e),
             };
             let ask = daemon::Ask(s.clone());
