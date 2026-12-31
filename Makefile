@@ -128,6 +128,10 @@ app-seethrough-check: build ## the agent's screenshot shows the desktop under th
 	cd app && cargo build
 	scripts/app-seethrough-check
 
+app-steer-check: build ## a message sent to a running task reaches it as a steered event, on a private display
+	cd app && cargo build
+	scripts/app-steer-check
+
 app-video: build ## record the app story (task, steps, confirm dialog, Deny) as dist/app-demo/kilat-demo.mp4, silent with captions
 	cd app && cargo build
 	scripts/app-video
@@ -135,4 +139,4 @@ app-video: build ## record the app story (task, steps, confirm dialog, Deny) as 
 win-eval: ## Windows suite on the VM: fake-model baseline 0/4, then oracle 4/4. make win-eval EXE=path/to/kilat.exe (from CI's kilat-windows artifact)
 	testenv/win_eval_check.sh $(EXE)
 
-.PHONY: bench-test bench-setup bench-capture bench bench-report help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-matrix vm-down vm-record win-up win-down win-eval app-demo app-window-check app-stop-check app-seethrough-check app-video
+.PHONY: bench-test bench-setup bench-capture bench bench-report help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-matrix vm-down vm-record win-up win-down win-eval app-demo app-window-check app-stop-check app-seethrough-check app-steer-check app-video

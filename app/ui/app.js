@@ -17,9 +17,10 @@ async function api(method, path, body) {
 
 function setState(text) { $("state").textContent = text; }
 function setRunning(running) {
-  $("start").disabled = running;
-  $("task").disabled = running;
   $("stop").disabled = !running;
+  $("new").hidden = !running;
+  $("task").placeholder = running ? "Tell Kilat something mid-task" : "Ask Kilat to do something";
+  $("start").setAttribute("aria-label", running ? "Send" : "Start");
 }
 function describe(a) {
   switch (a.action) {
@@ -74,6 +75,7 @@ function onEvent(e) {
       $("confirm-reason").textContent = `${e.risk} risk: ${e.reason}`;
       if (!$("confirm").open) $("confirm").showModal();
       break;
+    case "steered": note(e.step, `You: ${e.text}`, "said"); break;
     case "answered": $("confirm").close(); note(e.step, e.allowed ? "You allowed it" : "Denied"); break;
     case "invalid": note(e.step, `The model's reply was unusable: ${e.problem}`, "muted"); break;
     case "halted": {
@@ -105,6 +107,10 @@ async function start(ev) {
   ev.preventDefault();
   const task = $("task").value.trim();
   if (!task) return;
+  if (session) { // a run is going: this is a correction for it, not a new task
+    $("task").value = "";
+    return api("POST", `/v1/sessions/${session}/messages`, { text: task });
+  }
   $("notice").hidden = true;
   const r = await api("POST", "/v1/sessions", { task });
   if (r.status === 201) return attach(r.json.id);
@@ -127,6 +133,11 @@ function showNotice(text) {
 }
 
 $("task-form").addEventListener("submit", start);
+$("new").addEventListener("click", async () => {
+  if (session) await api("POST", `/v1/sessions/${session}/stop`);
+  $("task").value = "";
+  $("task").focus();
+});
 $("stop").addEventListener("click", () => session && api("POST", `/v1/sessions/${session}/stop`));
 $("allow").addEventListener("click", () => answer(true));
 $("deny").addEventListener("click", () => answer(false));

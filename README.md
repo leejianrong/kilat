@@ -35,6 +35,7 @@ make app-demo           # the desktop app on a private display; screenshots in d
 make app-window-check  # window modes, pin and remembered state, on a private display
 make app-stop-check     # the global stop key (Ctrl+Alt+Esc) ends a run, on a private display
 make app-seethrough-check  # the agent's screenshot omits the app window; its clicks pass through it
+make app-steer-check    # a message typed mid-task reaches the model on its next step
 make app-video          # the same as a 40-second captioned mp4, dist/app-demo/kilat-demo.mp4
 ```
 

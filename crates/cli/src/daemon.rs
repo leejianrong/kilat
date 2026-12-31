@@ -130,6 +130,8 @@ pub struct Session {
     pending: Mutex<Option<oneshot::Sender<bool>>>,
     pub meter: UsageMeter,
     pub fence: Arc<Fence>,
+    /// Messages from the person, taken by the agent loop at the start of its next step.
+    pub steer: Mutex<Vec<String>>,
 }
 
 impl Session {
@@ -144,6 +146,7 @@ impl Session {
             pending: Mutex::new(None),
             meter: UsageMeter::default(),
             fence,
+            steer: Mutex::default(),
         })
     }
 
@@ -251,6 +254,7 @@ pub fn router(launcher: impl Launch, env: Env) -> Router {
         .route("/v1/sessions/{id}/steps/{n}", get(screenshot))
         .route("/v1/sessions/{id}/confirm", post(confirm))
         .route("/v1/sessions/{id}/stop", post(stop))
+        .route("/v1/sessions/{id}/messages", post(message))
         .with_state(app)
 }
 
@@ -571,6 +575,31 @@ async fn confirm(
     }
 }
 
+#[derive(Deserialize)]
+struct Say {
+    text: String,
+}
+
+/// Adds a message from the person to a running session; the model sees it with the next screenshot.
+async fn message(
+    State(app): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+    Json(say): Json<Say>,
+) -> Response {
+    let Some(s) = find(&app, &id) else {
+        return error(StatusCode::NOT_FOUND, "no such session");
+    };
+    if s.ended() {
+        return error(StatusCode::CONFLICT, "the session has ended");
+    }
+    let text = say.text.trim();
+    if text.is_empty() {
+        return error(StatusCode::BAD_REQUEST, "empty message");
+    }
+    s.steer.lock().unwrap().push(text.to_owned());
+    StatusCode::ACCEPTED.into_response()
+}
+
 async fn stop(State(app): State<Shared>, UrlPath(id): UrlPath<String>) -> Response {
     let Some(s) = find(&app, &id) else {
         return error(StatusCode::NOT_FOUND, "no such session");
@@ -624,6 +653,23 @@ impl Launch for Scripted {
                 step: 1,
                 jpeg: vec![],
             });
+            if req.task == "steer" {
+                let said = loop {
+                    if let Some(t) = s.steer.lock().unwrap().pop() {
+                        break t;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                };
+                s.record(&Event::Steered {
+                    step: 2,
+                    text: said,
+                });
+                s.record(&Event::Halted {
+                    step: 2,
+                    halt: Halt::Done("ok".into()),
+                });
+                return;
+            }
             if req.task == "plain" {
                 s.meter
                     .add(&json!({"usage": {"prompt_tokens": 100, "completion_tokens": 5}}));
@@ -824,6 +870,38 @@ mod tests {
         wait_ended(&app, &id).await;
         let (_, body) = call(&app, "GET", &format!("/v1/sessions/{id}"), None).await;
         assert!(body.contains("stopped"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_message_reaches_a_running_session_and_is_refused_otherwise() {
+        let app = router(Scripted, Env::for_test(true));
+        let id = start_ok(&app, "steer").await;
+        let path = format!("/v1/sessions/{id}/messages");
+        let say = |t: &str| Some(json!({"text": t}));
+        assert_eq!(
+            call(&app, "POST", &path, say("  ")).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            call(&app, "POST", "/v1/sessions/nope/messages", say("x"))
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            call(&app, "POST", &path, say("the other folder")).await.0,
+            StatusCode::ACCEPTED
+        );
+        wait_ended(&app, &id).await;
+        let (_, events) = call(&app, "GET", &format!("/v1/sessions/{id}/events"), None).await;
+        assert!(
+            events.contains("steered") && events.contains("the other folder"),
+            "{events}"
+        );
+        assert_eq!(
+            call(&app, "POST", &path, say("late")).await.0,
+            StatusCode::CONFLICT
+        );
     }
 
     #[tokio::test]

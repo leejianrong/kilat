@@ -22,7 +22,7 @@ mod settings;
 mod transport;
 use daemon::{Limits, RunRequest};
 use kilat_core::{
-    Action, Computer, Confirmer, Event, Halt, InputAction, MouseButton, OpenAiProvider, UsageMeter,
+    Action, Computer, Confirmer, Event, Halt, InputAction, MouseButton, OpenAiProvider,
 };
 
 #[derive(Parser)]
@@ -195,6 +195,7 @@ fn describe(e: &Event) -> String {
         Event::Answered { step, allowed } => {
             format!("{step:>2}. {}", if *allowed { "allowed" } else { "denied" })
         }
+        Event::Steered { step, text } => format!("{step:>2}. you said: {text}"),
         Event::Captured { step, .. } => format!("{step:>2}. captured"),
         Event::Invalid { step, problem, .. } => format!("{step:>2}. invalid reply: {problem}"),
         Event::Halted { step, halt } => match halt {
@@ -211,12 +212,11 @@ fn describe(e: &Event) -> String {
 async fn run_task<C: Computer, F: Confirmer>(
     pc: &mut C,
     req: &RunRequest,
-    id: &str,
     confirmer: &F,
-    stop: &tokio::sync::Notify,
-    meter: &UsageMeter,
+    session: &daemon::Session,
     mut on_event: impl FnMut(&Event),
 ) -> Result<kilat_core::Outcome, String> {
+    let (id, meter) = (&session.id, &session.meter);
     let cfg = req.config();
     let provider = OpenAiProvider::new(cfg.clone())
         .map_err(|e| e.to_string())?
@@ -229,11 +229,12 @@ async fn run_task<C: Computer, F: Confirmer>(
     writeln!(trace, "{header}").map_err(|e| e.to_string())?;
     eprintln!("trace: {}", path.display());
 
-    let outcome = kilat_core::run(
+    let outcome = kilat_core::run_steered(
         pc,
         &provider,
         confirmer,
-        stop,
+        session.stop_signal(),
+        &session.steer,
         &req.task,
         req.budget(),
         |e| {
@@ -348,11 +349,7 @@ impl daemon::Launch for Real {
                 Err(e) => return fail(e),
             };
             let ask = daemon::Ask(s.clone());
-            if let Err(e) = run_task(&mut pc, &req, &s.id, &ask, s.stop_signal(), &s.meter, |e| {
-                s.record(e)
-            })
-            .await
-            {
+            if let Err(e) = run_task(&mut pc, &req, &ask, &s, |e| s.record(e)).await {
                 fail(e);
             }
         })
