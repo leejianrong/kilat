@@ -93,6 +93,12 @@ enum Command {
         /// Nobody is there to answer: say yes to held actions the model rated none or low risk (the rest stay denied).
         #[arg(long)]
         approve_low_risk: bool,
+        /// Run the whole suite this many times and report passes per task.
+        #[arg(long, default_value_t = 1)]
+        repeat: u32,
+        /// Also write every result to this file as JSON.
+        #[arg(long)]
+        json: Option<PathBuf>,
         #[command(flatten)]
         model: ModelArgs,
     },
@@ -259,35 +265,55 @@ async fn eval(
     suite: PathBuf,
     target: f64,
     approve_low_risk: bool,
+    repeat: u32,
+    json: Option<PathBuf>,
     args: ModelArgs,
 ) -> Result<i32, String> {
     let tasks = eval::load(&suite)?;
     let stop = control::stop_signal()?;
-    let mut results = Vec::new();
-    for t in &tasks {
-        eprintln!("== {}", t.id);
-        eval::shell(t.setup.as_deref().unwrap_or("exit 0"))?;
-        let done = client::run_session(&args.request(&t.task), &stop, approve_low_risk).await?;
-        if done.halt == Halt::Stopped {
-            eprintln!("stopped: the remaining tasks were not run");
-            return Ok(done.halt.exit_code());
+    let model = args.model.as_deref().unwrap_or("saved settings");
+    let mut runs: Vec<Vec<eval::Result>> = Vec::new();
+    for pass in 1..=repeat.max(1) {
+        if repeat > 1 {
+            eprintln!("=== pass {pass} of {repeat}");
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        let passed = eval::shell(&t.check)?;
-        results.push(eval::Result {
-            id: t.id.clone(),
-            passed,
-            halt: done.halt,
-            steps: done.steps,
-            usage: done.usage,
-            holds: done.holds,
-        });
+        let mut results = Vec::new();
+        for t in &tasks {
+            eprintln!("== {}", t.id);
+            eval::shell(t.setup.as_deref().unwrap_or("exit 0"))?;
+            let done = client::run_session(&args.request(&t.task), &stop, approve_low_risk).await?;
+            if done.halt == Halt::Stopped {
+                eprintln!("stopped: the remaining tasks were not run");
+                return Ok(done.halt.exit_code());
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let passed = eval::shell(&t.check)?;
+            results.push(eval::Result {
+                id: t.id.clone(),
+                passed,
+                halt: done.halt,
+                steps: done.steps,
+                usage: done.usage,
+                holds: done.holds,
+            });
+        }
+        print!("{}", eval::table(model, &results));
+        runs.push(results);
     }
-    print!(
-        "{}",
-        eval::table(args.model.as_deref().unwrap_or("saved settings"), &results)
-    );
-    Ok(i32::from(eval::pass_rate(&results) < target))
+    if runs.len() > 1 {
+        print!("{}", eval::summary(&runs));
+    }
+    if let Some(path) = json {
+        let text =
+            serde_json::to_string_pretty(&eval::json(model, &runs)).map_err(|e| e.to_string())?;
+        std::fs::write(&path, text)
+            .map_err(|e| format!("could not write {}: {e}", path.display()))?;
+    }
+    let all: Vec<&eval::Result> = runs.iter().flatten().collect();
+    let passed = all.iter().filter(|r| r.passed).count();
+    Ok(i32::from(
+        (passed as f64 / all.len().max(1) as f64) < target,
+    ))
 }
 
 /// Opens the computer for each session and closes it after, so the screen-share indicator is off between runs.
@@ -557,8 +583,13 @@ async fn real_main() -> ExitCode {
             suite,
             target,
             approve_low_risk,
+            repeat,
+            json,
             model,
-        } => finish("eval", eval(suite, target, approve_low_risk, model).await),
+        } => finish(
+            "eval",
+            eval(suite, target, approve_low_risk, repeat, json, model).await,
+        ),
     }
 }
 

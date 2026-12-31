@@ -89,16 +89,49 @@ pub fn tokens(u: &Usage) -> String {
     s
 }
 
+fn halt_name(h: &Halt) -> &'static str {
+    match h {
+        Halt::Done(_) => "done",
+        Halt::Failed(_) => "failed",
+        Halt::StepBudget => "out of steps",
+        Halt::TimeBudget => "out of time",
+        Halt::Stopped => "stopped",
+    }
+}
+
+/// Passes out of the number of runs, per task, when the suite was run more than once.
+pub fn summary(runs: &[Vec<Result>]) -> String {
+    let mut out = format!("passes out of {}:\n", runs.len());
+    for (i, first) in runs[0].iter().enumerate() {
+        let passed = runs.iter().filter(|run| run[i].passed).count();
+        let _ = writeln!(out, "  {:<24} {passed}/{}", first.id, runs.len());
+    }
+    out
+}
+
+/// One object for the whole eval: every run, every task, with tokens and gate counts, for scripts to read.
+pub fn json(model: &str, runs: &[Vec<Result>]) -> serde_json::Value {
+    let runs: Vec<_> = runs
+        .iter()
+        .map(|run| {
+            run.iter()
+                .map(|r| {
+                    serde_json::json!({
+                        "id": r.id, "passed": r.passed, "halt": halt_name(&r.halt), "steps": r.steps,
+                        "prompt_tokens": r.usage.prompt_tokens, "completion_tokens": r.usage.completion_tokens,
+                        "held": r.holds.held, "approved": r.holds.approved, "denied": r.holds.denied,
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    serde_json::json!({ "model": model, "repeat": runs.len(), "runs": runs })
+}
+
 pub fn table(model: &str, results: &[Result]) -> String {
     let mut out = format!("model: {model}\n");
     for r in results {
-        let halt = match &r.halt {
-            Halt::Done(_) => "done",
-            Halt::Failed(_) => "failed",
-            Halt::StepBudget => "out of steps",
-            Halt::TimeBudget => "out of time",
-            Halt::Stopped => "stopped",
-        };
+        let halt = halt_name(&r.halt);
         let mark = if r.passed { "PASS" } else { "FAIL" };
         let _ = write!(
             out,
@@ -175,6 +208,35 @@ mod tests {
             !clean.contains("held") && !clean.contains("gate denied"),
             "{clean}"
         );
+    }
+
+    #[test]
+    fn repeats_are_summarised_and_exported() {
+        let runs = vec![
+            vec![
+                r("a", true, Halt::Done("x".into())),
+                r("b", false, Halt::StepBudget),
+            ],
+            vec![
+                r("a", true, Halt::Done("x".into())),
+                r("b", true, Halt::Done("y".into())),
+            ],
+        ];
+        let s = summary(&runs);
+        assert!(
+            s.contains("passes out of 2")
+                && s.contains("a")
+                && s.contains("2/2")
+                && s.contains("1/2"),
+            "{s}"
+        );
+        let j = json("m", &runs);
+        assert_eq!(
+            (j["repeat"].as_u64(), j["runs"][0][1]["halt"].as_str()),
+            (Some(2), Some("out of steps"))
+        );
+        assert_eq!(j["runs"][1][1]["passed"], true);
+        assert_eq!(j["runs"][0][0]["prompt_tokens"], 12_300);
     }
 
     #[test]
