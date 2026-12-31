@@ -4,6 +4,7 @@
 //! The desktop shell (ADR-0002): a window and a tray icon over the daemon's local API. It holds no agent logic. The page
 //! calls `api` for any endpoint, `image` for a step's screenshot and `watch` for the live event stream.
 
+mod status;
 mod window;
 
 use std::path::PathBuf;
@@ -14,8 +15,12 @@ use serde::Serialize;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
+
+/// Pressed anywhere, it stops the active session.
+const STOP_KEY: &str = "ctrl+alt+Escape";
 
 fn socket_path() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR")
@@ -155,6 +160,12 @@ async fn watch(app: AppHandle, id: String) -> Result<(), String> {
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
                     if let Some(json) = line.strip_prefix("data:") {
+                        let kind = serde_json::from_str::<serde_json::Value>(json)
+                            .ok()
+                            .and_then(|v| v["kind"].as_str().map(str::to_owned));
+                        if let Some(st) = kind.as_deref().and_then(status::Status::after) {
+                            status::show(&app, st);
+                        }
                         let _ = app.emit("kilat-event", json.trim().to_owned());
                     }
                 }
@@ -181,6 +192,15 @@ async fn stop_active() {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|_, _, event| {
+                    if event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        tauri::async_runtime::spawn(stop_active());
+                    }
+                })
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
             api,
             image,
@@ -199,7 +219,7 @@ fn main() {
                     &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
                 ],
             )?;
-            TrayIconBuilder::new()
+            TrayIconBuilder::with_id("kilat")
                 .icon(app.default_window_icon().expect("window icon").clone())
                 .tooltip("Kilat")
                 .menu(&menu)
@@ -216,6 +236,11 @@ fn main() {
                     _ => app.exit(0),
                 })
                 .build(app)?;
+            // Stops the run from any focused app. Not every desktop allows a global key (Wayland does not): then
+            // the tray's Stop and the window's button remain.
+            if let Err(e) = app.global_shortcut().register(STOP_KEY) {
+                eprintln!("no global stop key ({STOP_KEY}): {e}");
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

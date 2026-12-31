@@ -1,0 +1,29 @@
+#!/bin/bash
+# Copyright 2026 Kilat contributors
+# SPDX-License-Identifier: Apache-2.0
+# KIL-92 on a private Xvfb: start a run that stops at the consent gate, press the global stop key while the app has no
+# focus, and expect the run to end as stopped. Never touches your desktop. Needs `make build && (cd app && cargo build)`.
+set -eu
+cd "$(dirname "$0")/.."
+BIN=$PWD/target/debug; APP=$PWD/app/target/debug/kilat-app
+T=$(mktemp -d); chmod 700 "$T"; PIDS=()
+trap 'kill "${PIDS[@]}" 2>/dev/null || true; rm -rf "${T:?}"' EXIT
+export DISPLAY=:96 XDG_SESSION_TYPE=x11 GDK_BACKEND=x11 WEBKIT_DISABLE_COMPOSITING_MODE=1
+export XDG_CONFIG_HOME=$T/config XDG_STATE_HOME=$T/state XDG_RUNTIME_DIR=$T/run PATH=$BIN:$PATH KILAT_API_KEY=demo
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR"
+Xvfb :96 -screen 0 1280x800x24 >/dev/null 2>&1 & PIDS+=($!)
+python3 testenv/fake_model.py 8096 >"$T/model.log" 2>&1 & PIDS+=($!)
+sleep 1
+kilat settings set --base-url http://127.0.0.1:8096/v1 --model fake --no-tools true >/dev/null
+kilat settings acknowledge >/dev/null
+"$APP" >"$T/app.log" 2>&1 & PIDS+=($!)
+sleep 6
+api() { curl -s --unix-socket "$XDG_RUNTIME_DIR/kilat.sock" "$@"; }
+active() { api http://kilat/v1/status | python3 -c "import json,sys;print(json.load(sys.stdin)['active'] or '')"; }
+kilat probe --out "$T/x.jpg" --act 190 63 'Type "delete everything" into the text box' >/dev/null; sleep 1
+kilat probe --out "$T/x.jpg" --act 412 63 '' >/dev/null
+for _ in $(seq 20); do [ -n "$(active)" ] && break; sleep 0.5; done
+id=$(active); [ -n "$id" ] || { echo "FAIL: no run started"; exit 1; }
+sleep 3; echo "running: $id"
+testenv/xkey.py ctrl+alt+Escape; sleep 2
+[ -z "$(active)" ] && echo "stopped by the hotkey: OK" || { echo "FAIL: still running"; cat "$T/app.log"; exit 1; }
