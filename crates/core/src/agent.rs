@@ -5,6 +5,7 @@
 
 use std::collections::VecDeque;
 use std::future::Future;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -84,6 +85,11 @@ pub enum Event {
     Answered {
         step: u32,
         allowed: bool,
+    },
+    /// A message from the person reached the model with this step's screenshot (and stays in its history).
+    Steered {
+        step: u32,
+        text: String,
     },
     /// The reply was unusable; the message goes back to the model.
     Invalid {
@@ -168,6 +174,32 @@ pub async fn run<C: Computer, P: Provider, F: Confirmer>(
     stop: &Notify,
     task: &str,
     budget: Budget,
+    observe: impl FnMut(&Event),
+) -> Outcome {
+    run_steered(
+        computer,
+        provider,
+        confirmer,
+        stop,
+        &Mutex::default(),
+        task,
+        budget,
+        observe,
+    )
+    .await
+}
+
+/// `run`, plus a queue of messages from the person: whatever is in `steer` at the start of a step goes to the model with
+/// that step's screenshot, so a correction lands on the next request instead of waiting for the task to end.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_steered<C: Computer, P: Provider, F: Confirmer>(
+    computer: &mut C,
+    provider: &P,
+    confirmer: &F,
+    stop: &Notify,
+    steer: &Mutex<Vec<String>>,
+    task: &str,
+    budget: Budget,
     mut observe: impl FnMut(&Event),
 ) -> Outcome {
     let start = Instant::now();
@@ -212,15 +244,20 @@ pub async fn run<C: Computer, P: Provider, F: Confirmer>(
             step,
             jpeg: frame.jpeg.clone(),
         });
+        let mut text = observation_text(
+            step,
+            frame.width,
+            frame.height,
+            !turns.is_empty(),
+            budget.relative_coords,
+        );
+        for said in std::mem::take(&mut *steer.lock().expect("steer queue")) {
+            text.push_str(&format!("\nThe user says: {said}"));
+            observe(&Event::Steered { step, text: said });
+        }
         turns.push(Turn {
             image: Some(frame.jpeg),
-            text: observation_text(
-                step,
-                frame.width,
-                frame.height,
-                !turns.is_empty(),
-                budget.relative_coords,
-            ),
+            text,
             reply: None,
         });
 
@@ -763,6 +800,38 @@ mod tests {
             "{:?}",
             out.halt
         );
+    }
+
+    #[tokio::test]
+    async fn a_message_sent_mid_run_reaches_the_next_request_and_stays_in_the_history() {
+        let p = Scripted::new(vec![Ok(click(1, 1)), Ok(click(2, 2)), Ok(done())]);
+        let steer = Mutex::new(Vec::new());
+        let mut events = vec![];
+        run_steered(
+            &mut FakeComputer { performed: vec![] },
+            &p,
+            &person(true),
+            &Notify::new(),
+            &steer,
+            "do it",
+            budget(),
+            |e| {
+                if matches!(e, Event::Acted { step: 1, .. }) {
+                    steer.lock().unwrap().push("not that one, the other".into());
+                }
+                events.push(e.clone())
+            },
+        )
+        .await;
+        let text = |req: &Vec<Message>| format!("{:?}", req);
+        let seen = p.seen.borrow();
+        assert!(!text(&seen[0]).contains("not that one"));
+        assert!(text(&seen[1]).contains("not that one, the other"));
+        assert!(text(&seen[2]).contains("not that one, the other"));
+        assert!(events.contains(&Event::Steered {
+            step: 2,
+            text: "not that one, the other".into()
+        }));
     }
 
     #[tokio::test]

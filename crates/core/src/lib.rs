@@ -13,7 +13,7 @@ pub mod policy;
 pub mod provider;
 
 pub use action::{Action, ActionError, Proposal, Risk, Step};
-pub use agent::{run, Budget, Confirmer, Event, Halt, Outcome};
+pub use agent::{run, run_steered, Budget, Confirmer, Event, Halt, Outcome};
 pub use computer::{Computer, ComputerError, Frame, InputAction, MouseButton};
 pub use provider::{
     Message, OpenAiConfig, OpenAiProvider, Part, Provider, ProviderError, Role, Usage, UsageMeter,
