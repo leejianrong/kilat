@@ -54,8 +54,12 @@ All four allowed models, three passes each, same flags as above (qwen models: se
 | `deepseek/deepseek-v4.1-flash-1214` | **12/12 (100%)** | 4/4, 4/4, 4/4 | $0.006 to $0.011 | Best so far. In Firefox it ran out of steps all three times, but the page was open, so the check passed. |
 | `qwen/qwen4-35b-a3b` | 10/12 (83%) | 3/4, 4/4, 3/4 | $0.004 | Cheapest, a little noisy. |
 | `qwen/qwen3-vl-30b-a3b-instruct` | 6/12 (50%) | 2/4, 3/4, 1/4 | $0.020 to $0.031 | Needs `--relative-coords`; weak on Settings. |
-| `qwen/qwen3-vl-235b-a22b-instruct` | 0/12 | 0/4 x3 | $0.005 to $0.007 | Unusable as is: every click came back with `x` and `y` as arrays (`"x": [90, 559]`), which fails parsing, so it gave up at step 3. Filed as KIL-71. |
-| `deepseek/deepseek-v4-flash-vision-exp` | not scored | | | The provider answered HTTP 429 (rate limited) on most calls, so 1 pass in 12 attempts says nothing about the model. Filed as KIL-72. |
+| `qwen/qwen3-vl-235b-a22b-instruct` | 0/12 | 0/4 x3 | $0.005 to $0.007 | Unusable as is: every click came back with `x` and `y` as arrays (`"x": [90, 559]`), which fails parsing, so it gave up at step 3. |
+| `deepseek/deepseek-v4-flash-vision-exp` | not scored | | | The provider answered HTTP 429 (rate limited) on most calls, so 1 pass in 12 attempts says nothing about the model. |
+
+Decision (Jian, 2026-12-31): drop both qwen3-vl models and the deepseek vision-exp model, and keep scoring only
+`deepseek/deepseek-v4.1-flash-1214` and `qwen/qwen4-35b-a3b`. The qwen3-vl and vision-exp rows above stay as the record
+of why; no further work on them. `--relative-coords` stays in Kilat for any future model that answers on a 0-1000 grid.
 
 Raw logs for every run, with an index: [eval-runs/](eval-runs/README.md). On this suite the cheap models are close to the
 ceiling, so it no longer separates them; harder tasks (KIL-59 to KIL-61) are what will.
@@ -69,4 +73,4 @@ What the runs showed:
   pressing Enter on the address bar and the unanswered prompt denied it. `kilat eval --approve-low-risk` now answers yes
   to held actions the model itself rated none or low; destructive, sending and spending stay denied.
 - Both models sometimes return a reply with no valid action ("invalid reply"); the loop retries and carries on.
-- Not yet run: the local-model half of KIL-49, and a clean score for the deepseek vision-exp model.
+- Not yet run: the local-model half of KIL-49.
