@@ -32,6 +32,21 @@ After KIL-69 and KIL-70 (`--approve-low-risk`, `--relative-coords`), the same qw
 The 0/4 was mostly the harness. What is left is the model's own accuracy: wrong digits, a repeated click that does nothing.
 Run it with `EVAL_FLAGS=--relative-coords testenv/vm_eval_live.sh qwen/qwen3-vl-30b-a3b-instruct`.
 
+Three repeats per model (KIL-49), same setup as above, both with `--approve-low-risk` and qwen3-vl with `--relative-coords`.
+Passes out of 3 per task:
+
+| Model | Calculator | Files | Settings | Firefox | Pass rate | Run totals | Tokens in / out |
+|---|---|---|---|---|---|---|---|
+| `qwen/qwen4-35b-a3b` | 2/3 | 2/3 | 3/3 | 3/3 | 10/12 (83%) | 3/4, 4/4, 3/4 | 381.8k / 12.9k |
+| `qwen/qwen3-vl-30b-a3b-instruct` | 2/3 | 2/3 | 0/3 | 2/3 | 6/12 (50%) | 2/4, 3/4, 1/4 | 476.3k / 8.1k |
+
+All six passes cost about $0.09 on OpenRouter. Observations:
+- qwen4's failures are not the same task each time (Files, then Calculator once each), so it is noisy rather than stuck.
+  One Calculator failure was a confident `done` with the wrong result; the check caught it.
+- qwen3-vl never passes Settings: it keeps clicking the same icon without the app opening. Its Files passes are
+  sometimes a `failed` halt after the folder was already made, so the check, not the model's own report, scores them.
+- Three runs per cell is still a small sample. Read a 2/3 as "sometimes", not as a rate.
+
 Cost: about 3.5k input tokens per step (3 screenshots plus text) and about 100 output. The two runs billed $0.037 in
 total on OpenRouter, a quarter of the pre-run estimate. A full pass of the suite is about 1.5 cents on qwen4 and 2.5 on
 qwen3-vl-30b.
@@ -41,4 +56,4 @@ What the runs showed:
   pressing Enter on the address bar and the unanswered prompt denied it. `kilat eval --approve-low-risk` now answers yes
   to held actions the model itself rated none or low; destructive, sending and spending stay denied.
 - Both models sometimes return a reply with no valid action ("invalid reply"); the loop retries and carries on.
-- Not yet run: the local-model half of KIL-49, repeats (3 per task) and the other three allowed models.
+- Not yet run: the local-model half of KIL-49 and the other three allowed models.
