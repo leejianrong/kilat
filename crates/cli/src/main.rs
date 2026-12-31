@@ -351,6 +351,7 @@ async fn serve() -> Result<(), String> {
     let env = daemon::Env {
         keys: Box::new(settings::Keyring),
         settings_path: settings::path(),
+        quit: Default::default(),
     };
     daemon::serve(&daemon::socket_path(), Real, env).await
 }

@@ -185,6 +185,8 @@ pub trait Launch: Send + Sync + 'static {
 pub struct Env {
     pub keys: Box<dyn Keys>,
     pub settings_path: PathBuf,
+    /// Fired by `POST /v1/shutdown` (and by tests) to end `serve`.
+    pub quit: Arc<Notify>,
 }
 
 #[cfg(test)]
@@ -203,6 +205,7 @@ impl Env {
         Env {
             keys: Box::new(settings::MemoryKeys::default()),
             settings_path: path,
+            quit: Arc::default(),
         }
     }
 }
@@ -214,6 +217,7 @@ struct App {
     settings: Mutex<Stored>,
     active: Mutex<Option<Arc<Session>>>,
     sessions: Mutex<Vec<Arc<Session>>>,
+    quit: Arc<Notify>,
 }
 
 type Shared = Arc<App>;
@@ -226,9 +230,11 @@ pub fn router(launcher: impl Launch, env: Env) -> Router {
         settings_path: env.settings_path,
         active: Mutex::new(None),
         sessions: Mutex::new(Vec::new()),
+        quit: env.quit,
     });
     Router::new()
         .route("/v1/status", get(status))
+        .route("/v1/shutdown", post(shutdown))
         .route("/v1/settings", get(get_settings).put(put_settings))
         .route("/v1/settings/acknowledge", post(acknowledge))
         .route("/v1/sessions", post(start))
@@ -264,7 +270,20 @@ fn active_id(app: &App) -> Option<String> {
 }
 
 async fn status(State(app): State<Shared>) -> Json<Value> {
-    Json(json!({ "version": env!("CARGO_PKG_VERSION"), "active": active_id(&app) }))
+    // `env_key` lets a client that has KILAT_API_KEY notice a daemon that was started without it.
+    let env_key = std::env::var("KILAT_API_KEY").is_ok_and(|k| !k.is_empty());
+    Json(
+        json!({ "version": env!("CARGO_PKG_VERSION"), "active": active_id(&app), "env_key": env_key }),
+    )
+}
+
+/// Ends the daemon, unless a session is running.
+async fn shutdown(State(app): State<Shared>) -> Response {
+    if active_id(&app).is_some() {
+        return error(StatusCode::CONFLICT, "a session is running");
+    }
+    app.quit.notify_one();
+    StatusCode::ACCEPTED.into_response()
 }
 
 async fn start(State(app): State<Shared>, Json(mut req): Json<RunRequest>) -> Response {
@@ -540,10 +559,12 @@ pub async fn serve(path: &Path, launcher: impl Launch, env: Env) -> Result<(), S
     std::fs::create_dir_all(path.parent().unwrap_or(path)).map_err(|e| e.to_string())?;
     let listener = transport::listen(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let quit = crate::control::stop_signal()?;
+    let asked = env.quit.clone();
     eprintln!("kilat daemon listening on {}", path.display());
     let served = tokio::select! {
         r = axum::serve(listener, router(launcher, env)) => r.map_err(|e| e.to_string()),
         () = quit.notified() => Ok(()),
+        () = asked.notified() => Ok(()),
     };
     transport::cleanup(path);
     served
@@ -662,6 +683,29 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("session {id} did not end");
+    }
+
+    #[tokio::test]
+    async fn shutdown_ends_an_idle_daemon_but_not_a_busy_one() {
+        let env = Env::for_test(true);
+        let quit = env.quit.clone();
+        let app = router(Scripted, env);
+        let (_, status) = call(&app, "GET", "/v1/status", None).await;
+        assert!(status.contains("\"env_key\":"), "{status}");
+        let id = start_ok(&app, "busy").await;
+        assert_eq!(
+            call(&app, "POST", "/v1/shutdown", None).await.0,
+            StatusCode::CONFLICT
+        );
+        call(&app, "POST", &format!("/v1/sessions/{id}/stop"), None).await;
+        wait_ended(&app, &id).await;
+        assert_eq!(
+            call(&app, "POST", "/v1/shutdown", None).await.0,
+            StatusCode::ACCEPTED
+        );
+        tokio::time::timeout(Duration::from_secs(1), quit.notified())
+            .await
+            .expect("quit was signalled");
     }
 
     #[tokio::test]
