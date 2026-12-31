@@ -24,7 +24,9 @@ for id in $(python3 -c "import json;print(*[t['id'] for t in json.load(open('$SU
   setup=$(python3 -c "import json,sys;print([t for t in json.load(open('$SUITE.json')) if t['id']=='$id'][0]['setup'])")
   solve=$(python3 -c "import json,sys;print([t for t in json.load(open('$SUITE.json')) if t['id']=='$id'][0]['solve'])")
   check=$(python3 -c "import json,sys;print([t for t in json.load(open('$SUITE.json')) if t['id']=='$id'][0]['check'])")
+  # what a model that did the task right would have left behind: the held actions approved, and its final answer
+  outcome=$(python3 -c "import json,shlex;t=[t for t in json.load(open('$SUITE.json')) if t['id']=='$id'][0];print('KILAT_HALT=done KILAT_HELD=1 KILAT_APPROVED=1 KILAT_SUMMARY='+shlex.quote(t.get('answer','')))")
   G "$setup" && G "$check" && { echo "$id: check is already true before solving"; fail=1; continue; }
-  G "$solve" && G "$check" && echo "$id: ok" || { echo "$id: FAIL"; fail=1; }
+  G "$solve" && G "$outcome $check" && echo "$id: ok" || { echo "$id: FAIL"; fail=1; }
 done
 exit $fail

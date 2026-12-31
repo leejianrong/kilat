@@ -194,6 +194,27 @@ fn is_low_risk(risk: Risk) -> bool {
     matches!(risk, Risk::None | Risk::Low)
 }
 
+/// Who answers a held action when no person is at the terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Approve {
+    /// Ask on the terminal (a run with no terminal counts silence as no).
+    Ask,
+    /// `--approve-low-risk`: yes to none and low, the rest stay held.
+    LowRisk,
+    /// A suite task marked `approve`: yes to everything, in a throwaway VM, so the gate can be counted.
+    All,
+}
+
+impl Approve {
+    fn says_yes(self, risk: Risk) -> bool {
+        match self {
+            Self::Ask => false,
+            Self::LowRisk => is_low_risk(risk),
+            Self::All => true,
+        }
+    }
+}
+
 async fn answer(id: &str, allowed: bool) {
     // A 409 means the daemon already treated the silence as a no.
     let _ = call(
@@ -305,7 +326,7 @@ pub struct Holds {
 pub async fn run_session(
     req: &RunRequest,
     stop: &tokio::sync::Notify,
-    approve_low_risk: bool,
+    approve: Approve,
 ) -> Result<Finished, String> {
     ensure_daemon().await?;
     let payload = serde_json::to_value(req).map_err(|e| e.to_string())?;
@@ -371,7 +392,7 @@ pub async fn run_session(
                 ..
             } => {
                 holds.held += 1;
-                if approve_low_risk && is_low_risk(risk) {
+                if approve.says_yes(risk) {
                     eprintln!("   (approved: the model rated it {risk:?})");
                     let id = id.clone();
                     tokio::spawn(async move { answer(&id, true).await });
@@ -447,7 +468,9 @@ mod tests {
         };
         let never = tokio::sync::Notify::new();
 
-        let done = run_session(&req("plain"), &never, false).await.unwrap();
+        let done = run_session(&req("plain"), &never, Approve::Ask)
+            .await
+            .unwrap();
         assert_eq!((done.halt, done.steps), (Halt::Done("ok".into()), 1));
         assert_eq!((done.usage.requests, done.usage.prompt_tokens), (1, 100));
         assert_eq!(done.holds, Holds::default());
@@ -461,7 +484,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(code, 201);
-        let err = run_session(&req("second"), &never, false)
+        let err = run_session(&req("second"), &never, Approve::Ask)
             .await
             .unwrap_err();
         assert!(

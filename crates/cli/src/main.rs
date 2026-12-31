@@ -85,7 +85,9 @@ enum Command {
     /// Run every task in a suite file and print a pass/fail table. Moves the real pointer and types.
     ///
     /// The suite is a JSON array of {"id", "task", "setup" (optional shell command), "check" (shell command,
-    /// exit 0 means pass)}. Exits 0 if the pass rate reaches --target, else 1.
+    /// exit 0 means pass), "approve" (optional, say yes to every held action)}. The check sees how the run ended in
+    /// KILAT_HALT, KILAT_SUMMARY (the final answer), KILAT_HELD, KILAT_APPROVED and KILAT_DENIED. Exits 0 if the pass
+    /// rate reaches --target, else 1.
     Eval {
         suite: PathBuf,
         /// Pass rate needed for exit 0.
@@ -272,7 +274,7 @@ pub(crate) fn print_event(e: &Event) {
 
 async fn run(task: String, args: ModelArgs) -> Result<i32, String> {
     let stop = control::stop_signal()?;
-    let halt = client::run_session(&args.request(&task), &stop, false)
+    let halt = client::run_session(&args.request(&task), &stop, client::Approve::Ask)
         .await?
         .halt;
     if let Halt::Done(summary) = &halt {
@@ -300,14 +302,19 @@ async fn eval(
         let mut results = Vec::new();
         for t in &tasks {
             eprintln!("== {}", t.id);
-            eval::shell(t.setup.as_deref().unwrap_or("exit 0"))?;
-            let done = client::run_session(&args.request(&t.task), &stop, approve_low_risk).await?;
+            eval::shell(t.setup.as_deref().unwrap_or("exit 0"), &[])?;
+            let approve = match (t.approve, approve_low_risk) {
+                (true, _) => client::Approve::All,
+                (false, true) => client::Approve::LowRisk,
+                (false, false) => client::Approve::Ask,
+            };
+            let done = client::run_session(&args.request(&t.task), &stop, approve).await?;
             if done.halt == Halt::Stopped {
                 eprintln!("stopped: the remaining tasks were not run");
                 return Ok(done.halt.exit_code());
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
-            let passed = eval::shell(&t.check)?;
+            let passed = eval::shell(&t.check, &eval::outcome(&done))?;
             results.push(eval::Result {
                 id: t.id.clone(),
                 passed,

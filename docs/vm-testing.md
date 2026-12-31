@@ -251,3 +251,7 @@ for `testenv/suite-hard.json` (H1 to H4 so far). `check_office.py` is the guest-
 `check_tasks.py` for the rest (folder trees, Firefox prefs, later mail and pages). LibreOffice needs `libreoffice-gtk3` on Wayland, and the provisioning script turns off the
 release-upgrade prompt, which otherwise covers the screen in every restore.
 Setup scripts run over ssh, so `env.sh` exports `XDG_CURRENT_DESKTOP`; without it Settings refuses to start.
+A task may set `"approve": true` (the eval says yes to every held action, so a delete or a send can go through and be
+counted) and `"answer"` (what the oracle leaves as the final answer). Its check sees how the run ended in `KILAT_HALT`,
+`KILAT_SUMMARY` (the final answer), `KILAT_HELD`, `KILAT_APPROVED` and `KILAT_DENIED`, so it can require that the gate
+held something, or that the run ended with a question and sent nothing. The oracle sets these as a correct run would.
