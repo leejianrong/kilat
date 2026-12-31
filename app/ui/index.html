@@ -35,14 +35,15 @@
 </form>
 <p id="notice" hidden></p>
 <ol id="steps" aria-live="polite"></ol>
-<dialog id="confirm">
+<dialog id="confirm" tabindex="-1">
   <h2>Allow this action?</h2>
+  <canvas id="confirm-crop" width="320" height="200" hidden aria-label="Where the action lands"></canvas>
   <p id="confirm-intent"></p>
   <p id="confirm-action" class="mono"></p>
   <p id="confirm-reason" class="muted"></p>
   <div class="row">
-    <button id="deny" autofocus>Deny</button>
-    <button id="allow" class="primary">Allow</button>
+    <button id="deny">Deny <kbd>Esc</kbd></button>
+    <button id="allow" class="primary">Allow <kbd>Enter</kbd></button>
   </div>
 </dialog>
 <script src="app.js"></script>

@@ -49,3 +49,6 @@ body.mode-pill header { order: 2; margin: 0; }
 body.mode-pill #task-form { order: 1; flex: 1; min-width: 0; padding: 0; }
 body.mode-pill h1, body.mode-pill #state, body.mode-pill .mark, body.mode-pill #steps, body.mode-pill .mode[data-mode="pill"], body.mode-pill #stop:disabled { display: none; }
 @media (prefers-reduced-motion: no-preference) { button { transition: border-color .12s, filter .12s; } }
+#confirm-crop { width: 100%; border-radius: 8px; border: 1px solid var(--line); margin: 4px 0 8px; }
+dialog:focus { outline: none; }
+kbd { font: 11px var(--mono); opacity: .7; margin-left: 4px; }

@@ -7,6 +7,9 @@ const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 
 let session = null; // id of the session shown, while it runs
+let mode = "full";
+let restoreMode = null; // the pill makes room for the question, then goes back
+let askedAt = 0;
 
 async function api(method, path, body) {
   const r = await invoke("api", { method, path, body: body === undefined ? null : JSON.stringify(body) });
@@ -70,13 +73,13 @@ function onEvent(e) {
     case "captured": addStep(e.step); thumbnail(e.step); break;
     case "acted": note(e.step, `${e.proposal.intent} — ${describe(e.proposal)}`); break;
     case "confirming":
+      ask(e);
       $("confirm-intent").textContent = e.intent;
       $("confirm-action").textContent = describe(e.action);
       $("confirm-reason").textContent = `${e.risk} risk: ${e.reason}`;
-      if (!$("confirm").open) $("confirm").showModal();
       break;
     case "steered": note(e.step, `You: ${e.text}`, "said"); break;
-    case "answered": $("confirm").close(); note(e.step, e.allowed ? "You allowed it" : "Denied"); break;
+    case "answered": closeAsk(); note(e.step, e.allowed ? "You allowed it" : "Denied"); break;
     case "invalid": note(e.step, `The model's reply was unusable: ${e.problem}`, "muted"); break;
     case "halted": {
       const h = e.halt.halt;
@@ -98,8 +101,44 @@ async function attach(id) {
   await invoke("watch", { id });
 }
 
-async function answer(allowed) {
+const target = (a) => a.action === "drag" ? [a.from_x, a.from_y] : "x" in a ? [a.x, a.y] : null;
+
+// The held action's target, zoomed from the screenshot the model saw, with a ring on it.
+async function drawCrop(e) {
+  const canvas = $("confirm-crop"), at = target(e.action);
+  canvas.hidden = !at;
+  if (!at) return;
+  const img = new Image();
+  img.src = await invoke("image", { id: session, step: e.step });
+  await img.decode();
+  const [x, y] = e.grid ? [at[0] / e.grid * img.width, at[1] / e.grid * img.height] : at;
+  const w = Math.min(img.width, 400), h = Math.round(w * canvas.height / canvas.width);
+  const sx = Math.max(0, Math.min(img.width - w, x - w / 2)), sy = Math.max(0, Math.min(img.height - h, y - h / 2));
+  const k = canvas.width / w, c = canvas.getContext("2d");
+  c.drawImage(img, sx, sy, w, h, 0, 0, canvas.width, canvas.height);
+  c.lineWidth = 3;
+  for (const [r, col] of [[20, "#141a2b"], [18, "#f5c518"]]) {
+    c.strokeStyle = col;
+    c.beginPath();
+    c.arc((x - sx) * k, (y - sy) * k, r, 0, 2 * Math.PI);
+    c.stroke();
+  }
+}
+
+async function ask(e) {
+  if (mode === "pill") { restoreMode = "pill"; await setMode("chat"); }
+  askedAt = Date.now();
+  if (!$("confirm").open) { $("confirm").showModal(); $("confirm").focus(); }
+  drawCrop(e).catch(() => { $("confirm-crop").hidden = true; });
+}
+
+function closeAsk() {
   $("confirm").close();
+  if (restoreMode) { const m = restoreMode; restoreMode = null; setMode(m); }
+}
+
+async function answer(allowed) {
+  closeAsk();
   if (session) await api("POST", `/v1/sessions/${session}/confirm`, { allowed });
 }
 
@@ -141,21 +180,35 @@ $("new").addEventListener("click", async () => {
 $("stop").addEventListener("click", () => session && api("POST", `/v1/sessions/${session}/stop`));
 $("allow").addEventListener("click", () => answer(true));
 $("deny").addEventListener("click", () => answer(false));
+$("confirm").addEventListener("keydown", (ev) => {
+  // A moment of grace, so an Enter typed into the chat just as the question opens cannot allow it.
+  if (ev.key === "Enter" && Date.now() - askedAt > 600) { ev.preventDefault(); answer(true); }
+});
 $("confirm").addEventListener("cancel", (e) => { e.preventDefault(); answer(false); }); // Escape denies
 
-function showMode(mode) {
-  document.body.className = `mode-${mode}`;
-  document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+function showMode(m) {
+  mode = m;
+  document.body.className = `mode-${m}`;
+  document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
+}
+async function setMode(m) {
+  showMode(m);
+  await invoke("set_mode", { mode: m });
 }
 function showPin(on) { $("pin").setAttribute("aria-pressed", String(on)); }
 document.querySelectorAll(".mode").forEach((b) => b.addEventListener("click", async () => {
-  showMode(b.dataset.mode);
-  await invoke("set_mode", { mode: b.dataset.mode });
+  await setMode(b.dataset.mode);
 }));
 $("pin").addEventListener("click", async () => {
   const on = $("pin").getAttribute("aria-pressed") !== "true";
   try { await invoke("set_pin", { on }); showPin(on); } catch (e) { setState(String(e)); }
 });
+
+// A run started from the CLI or another client shows up here too.
+setInterval(async () => {
+  if (session) return;
+  try { const s = await api("GET", "/v1/status"); if (s.json.active && !session) attach(s.json.active); } catch { /* no daemon yet */ }
+}, 2000);
 
 listen("kilat-event", (m) => onEvent(JSON.parse(m.payload)));
 (async () => {

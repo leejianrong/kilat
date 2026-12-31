@@ -81,6 +81,10 @@ pub enum Event {
         risk: Risk,
         action: Action,
         reason: String,
+        /// The side of the square the action's coordinates are on, when the model answers on a relative grid; absent
+        /// when they are pixels of the screenshot.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        grid: Option<u32>,
     },
     Answered {
         step: u32,
@@ -349,6 +353,7 @@ pub async fn run_steered<C: Computer, P: Provider, F: Confirmer>(
                         risk: proposal.risk,
                         action: proposal.action.clone(),
                         reason: reason.clone(),
+                        grid: budget.relative_coords.then_some(RELATIVE_GRID),
                     });
                     let asked = confirmer.confirm(&proposal, &reason);
                     let Some(answer) =
@@ -863,6 +868,21 @@ mod tests {
                 double: false,
             },
         )
+    }
+
+    #[tokio::test]
+    async fn a_held_action_says_which_grid_its_coordinates_are_on() {
+        for (relative_coords, want) in [(false, None), (true, Some(RELATIVE_GRID))] {
+            let p = Scripted::new(vec![Ok(delete_click()), Ok(done())]);
+            let b = Budget {
+                relative_coords,
+                ..budget()
+            };
+            let (_, _, events) = go_with(&p, &person(false), b).await;
+            assert!(events
+                .iter()
+                .any(|e| matches!(e, Event::Confirming { grid, .. } if *grid == want)));
+        }
     }
 
     #[tokio::test]
