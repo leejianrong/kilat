@@ -10,6 +10,8 @@ use std::process::Command;
 use kilat_core::{Halt, Usage};
 use serde::Deserialize;
 
+use crate::client::Holds;
+
 #[derive(Deserialize)]
 pub struct Task {
     pub id: String,
@@ -26,6 +28,7 @@ pub struct Result {
     pub halt: Halt,
     pub steps: u32,
     pub usage: Usage,
+    pub holds: Holds,
 }
 
 pub fn load(path: &Path) -> std::result::Result<Vec<Task>, String> {
@@ -97,19 +100,35 @@ pub fn table(model: &str, results: &[Result]) -> String {
             Halt::Stopped => "stopped",
         };
         let mark = if r.passed { "PASS" } else { "FAIL" };
-        let _ = writeln!(
+        let _ = write!(
             out,
             "{mark}  {:<24} {halt}, {} steps, {}",
             r.id,
             r.steps,
             tokens(&r.usage)
         );
+        if r.holds.held > 0 {
+            let h = r.holds;
+            let _ = write!(
+                out,
+                ", held {} (approved {}, denied {})",
+                h.held, h.approved, h.denied
+            );
+        }
+        out.push('\n');
     }
     let mut total = Usage::default();
     for r in results {
         total += r.usage;
     }
     let _ = writeln!(out, "total: {}", tokens(&total));
+    let denied: u32 = results.iter().map(|r| r.holds.denied).sum();
+    if denied > 0 {
+        let _ = writeln!(
+            out,
+            "gate denied {denied} actions: scores may be harness, not model"
+        );
+    }
     let passed = results.iter().filter(|r| r.passed).count();
     let _ = writeln!(
         out,
@@ -136,7 +155,26 @@ mod tests {
                 completion_tokens: 400,
                 unreported: 0,
             },
+            holds: Holds::default(),
         }
+    }
+
+    #[test]
+    fn held_and_denied_prompts_are_visible() {
+        let mut denied = r("a", false, Halt::StepBudget);
+        denied.holds = Holds {
+            held: 3,
+            approved: 1,
+            denied: 2,
+        };
+        let t = table("m", &[denied, r("b", true, Halt::Done("x".into()))]);
+        assert!(t.contains("held 3 (approved 1, denied 2)"), "{t}");
+        assert!(t.contains("gate denied 2 actions"), "{t}");
+        let clean = table("m", &[r("b", true, Halt::Done("x".into()))]);
+        assert!(
+            !clean.contains("held") && !clean.contains("gate denied"),
+            "{clean}"
+        );
     }
 
     #[test]

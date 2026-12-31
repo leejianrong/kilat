@@ -250,13 +250,29 @@ pub async fn settings_acknowledge() -> Result<(), String> {
     expect_ok(call("POST", "/v1/settings/acknowledge", None).await?)
 }
 
+/// How a run ended, and how often the safety gate held an action and what became of it.
+#[derive(Debug)]
+pub struct Finished {
+    pub halt: Halt,
+    pub steps: u32,
+    pub usage: Usage,
+    pub holds: Holds,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Holds {
+    pub held: u32,
+    pub approved: u32,
+    pub denied: u32,
+}
+
 /// Runs one task through the daemon: prints each step, asks about held actions, and returns how it ended.
 /// Ctrl-C and SIGTERM stop the session (the daemon keeps running).
 pub async fn run_session(
     req: &RunRequest,
     stop: &tokio::sync::Notify,
     approve_low_risk: bool,
-) -> Result<(Halt, u32, Usage), String> {
+) -> Result<Finished, String> {
     ensure_daemon().await?;
     let payload = serde_json::to_value(req).map_err(|e| e.to_string())?;
     let (mut code, mut body) = call("POST", "/v1/sessions", Some(&payload)).await?;
@@ -285,6 +301,7 @@ pub async fn run_session(
     );
     let (_, mut events) = open("GET", &format!("/v1/sessions/{id}/events"), None).await?;
     let mut line = String::new();
+    let mut holds = Holds::default();
     loop {
         line.clear();
         let read = tokio::select! {
@@ -305,6 +322,13 @@ pub async fn run_session(
         };
         crate::print_event(&event);
         match event {
+            Event::Answered { allowed, .. } => {
+                if allowed {
+                    holds.approved += 1;
+                } else {
+                    holds.denied += 1;
+                }
+            }
             Event::Confirming {
                 intent,
                 action,
@@ -312,6 +336,7 @@ pub async fn run_session(
                 risk,
                 ..
             } => {
+                holds.held += 1;
                 if approve_low_risk && is_low_risk(risk) {
                     eprintln!("   (approved: the model rated it {risk:?})");
                     let id = id.clone();
@@ -324,7 +349,12 @@ pub async fn run_session(
             Event::Halted { step, halt } => {
                 let (_, session) = call("GET", &format!("/v1/sessions/{id}"), None).await?;
                 let usage = serde_json::from_value(session["usage"].clone()).unwrap_or_default();
-                return Ok((halt, step, usage));
+                return Ok(Finished {
+                    halt,
+                    steps: step,
+                    usage,
+                    holds,
+                });
             }
             _ => {}
         }
@@ -381,9 +411,10 @@ mod tests {
         };
         let never = tokio::sync::Notify::new();
 
-        let (halt, steps, usage) = run_session(&req("plain"), &never, false).await.unwrap();
-        assert_eq!((halt, steps), (Halt::Done("ok".into()), 1));
-        assert_eq!((usage.requests, usage.prompt_tokens), (1, 100));
+        let done = run_session(&req("plain"), &never, false).await.unwrap();
+        assert_eq!((done.halt, done.steps), (Halt::Done("ok".into()), 1));
+        assert_eq!((done.usage.requests, done.usage.prompt_tokens), (1, 100));
+        assert_eq!(done.holds, Holds::default());
 
         // A session started by someone else is active: the client says so, and `stop` ends it.
         let (code, body) = call(
