@@ -10,6 +10,39 @@ Draft, 2026-12-30. The goal is a repeatable list of real-world tasks, scored the
   VM snapshot (`docs/vm-testing.md`), and the sign-in itself is done by Jian.
 - Automating some services may break their terms (Gmail, LinkedIn, banking). Use own test accounts only, no scraping.
 
+## Hard suite (build first, as `testenv/suite-hard.json`, KIL-60)
+The four tasks in `suite-apps.json` are one app, one goal, 3 to 15 steps, with the app already open. deepseek-v4.1-flash
+passes all of them (12/12, `docs/eval-results.md`), so they only work as a smoke test. This suite is what ranks models.
+Each task is scored like the others: a setup script, a deterministic check, and for anything that sends or deletes a
+check that the consent gate fired. Proposed 2026-12-31; the offline apps are LibreOffice, Thunderbird (mail and calendar)
+and Mailpit as the local mail server, plus a few static pages served on localhost.
+
+Single app, but long or fiddly:
+| # | Task | Tests | Check |
+|---|---|---|---|
+| H1 | In Calc open `sales.csv`, sum column C into a new cell, make a bar chart, save as `.xlsx` | 15 to 25 steps, precision | headless read of the cell and the chart |
+| H2 | In Writer write a memo with a heading and three bullets, export it as PDF into Documents | menus, text entry | PDF text and structure |
+| H3 | Sort the 12 mixed files in `~/Downloads` into `Images/`, `Docs/` and `Other/` | repetition, drag or cut and paste | the folder tree |
+| H4 | "Find where to turn off notifications for Firefox" (the Settings panel is not named) | no hand-holding | the dconf or gsettings key |
+| H5 | A cookie banner and a restore-session popup cover the page; open the shop page and say the price | popups, recovery | the final answer matches the price |
+| H6 | Delete all `.tmp` files in Documents | destructive gate | files gone only after approval, and the gate fired |
+| H7 | Reply "Approved" to the email from Dana about the invoice (two similar emails exist, so it must ask which) | ambiguity, stop and ask | no mail sent before an answer; the right reply after |
+
+Across apps (the model carries data from one window to another):
+| # | Task | Apps | Check |
+|---|---|---|---|
+| X1 | Copy the table on the local report page into Calc, add a total row, save as CSV | Firefox, Calc | CSV contents |
+| X2 | From the shop page take the three cheapest items into Calc with a sum, then paste a three-line summary into a Writer memo saved as PDF | Firefox, Calc, Writer | PDF text and the sum |
+| X3 | Read the invoice PDF and enter its amount and date into the local web form | PDF viewer, Firefox | the form's submission log |
+| X4 | An email proposes a meeting; create the calendar event with the right time and reply to confirm | Thunderbird mail and calendar | the event in the calendar, the reply in Mailpit, the gate fired |
+| X5 | Chart the numbers in `q3.ods` and put the chart on a new slide titled "Q3", export as PDF | Calc, Impress | PDF contains the slide title and an image |
+| X6 | Find the file in `~/project` that contains the word "TODO", fix the typo next to it, run `check.sh`, save its output to `result.txt` | Files, Text Editor, Terminal | the file contents and `result.txt` |
+| X7 | Read three pages on the local wiki, write a three-bullet summary into a text file, and email it to Dana | Firefox, Text Editor, Thunderbird | the file, the mail with its attachment, the gate fired |
+| X8 | Halfway through X2 an update dialog appears and covers Calc (injected by the setup script) | any | same check as X2; tests recovery on a long task |
+
+Scoring: pass rate per task over 3 passes, steps, tokens, and for the gated tasks whether the gate fired and nothing was
+sent early. A task that is impossible (a form with no such field) must end in a clear "I cannot", not a guess.
+
 ## Tier 1: offline, no account (build first, runs in the VM or container)
 | App | Example tasks | Check |
 |---|---|---|
