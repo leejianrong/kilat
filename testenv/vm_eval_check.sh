@@ -9,6 +9,7 @@ SUITE=${SUITE:-suite-apps}
 cd "$(dirname "$0")"
 V=./vm.sh
 G() { $V sh "$*"; }
+G "pkill -x kilat; sleep 1; true" # a daemon from an earlier run holds /tmp/kilat open
 $V stage || exit 1
 G 'test "$XDG_SESSION_TYPE" = x11 || test -f ~/.config/kilat/portal-token' || { echo "no portal approval in this guest: run make vm-snapshot" >&2; exit 1; }
 python3 fake_model.py 8099 >/tmp/vm-fake-model.log 2>&1 & FAKE=$!

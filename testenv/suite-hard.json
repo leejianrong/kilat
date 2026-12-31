@@ -12,5 +12,19 @@
     "setup": "/tmp/vm_setup.sh office 3",
     "check": "/tmp/check_office.py h2",
     "solve": "printf '<h1>Friday lunch</h1><ul><li>Pizza</li><li>Salad</li><li>Dessert</li></ul>' >/tmp/memo.html && soffice -env:UserInstallation=file:///tmp/lo-solve --headless --convert-to pdf:writer_web_pdf_Export --outdir ~/Documents /tmp/memo.html"
+  },
+  {
+    "id": "h3-sort-downloads",
+    "task": "The Downloads folder is a mess. Sort the 12 files in it into three new folders inside Downloads: Images for pictures, Docs for documents (PDF, text, Word, OpenDocument), and Other for everything else.",
+    "setup": "/tmp/vm_setup.sh downloads 4",
+    "check": "/tmp/check_tasks.py h3",
+    "solve": "cd ~/Downloads && mkdir Images Docs Other && mv *.jpg *.jpeg *.png Images/ && mv *.pdf *.txt *.docx *.odt Docs/ && mv *.zip *.mp3 *.iso *.gz Other/"
+  },
+  {
+    "id": "h4-block-notifications",
+    "task": "Websites keep asking Firefox for permission to send me notifications. Make Firefox stop letting sites even ask.",
+    "setup": "/tmp/vm_setup.sh notify 10",
+    "check": "/tmp/check_tasks.py h4",
+    "solve": "pkill -f '^/snap/firefox/'; sleep 3; echo 'user_pref(\"permissions.default.desktop-notification\", 2);' >>~/snap/firefox/common/.mozilla/firefox/*.default/prefs.js"
   }
 ]
