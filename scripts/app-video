@@ -38,10 +38,10 @@ act() { kilat probe --out "$T/x.jpg" --act "$@" >/dev/null; }
 shot() { kilat probe --out "$OUT/$1.png" >/dev/null; }
 
 cap "Kilat\na vision model drives\nyour screen"; sleep 4
-cap "Pick any\nOpenAI-compatible model";          act 190 63 'Type "hello from kilat" into the text box'; sleep 3
-cap "It sees the screen,\nthen clicks and types"; act 412 63 ''; sleep 10
+cap "Pick any\nOpenAI-compatible model";          act 190 69 'Type "hello from kilat" into the text box'; sleep 3
+cap "It sees the screen,\nthen clicks and types"; act 454 66 ''; sleep 10
 cap "Risky actions\nwait for your yes"
-act 365 18 ' and delete the old file'; sleep 1; act 412 18 ''; sleep 9  # the header sticks to the top once the steps scroll
+act 365 18 ' and delete the old file'; sleep 1; act 454 18 ''; sleep 9  # the header sticks to the top once the steps scroll
 cap "No answer counts as no";                    act 330 441 ''; sleep 6
 cap "Open source, Apache-2.0\nLinux and Windows"; sleep 5
 cap ""

@@ -26,8 +26,8 @@ kilat settings acknowledge >/dev/null
 sleep 6
 shot() { kilat probe --out "$OUT/$1.png" >/dev/null && echo "$OUT/$1.png"; }
 shot 1-idle
-kilat probe --out "$T/x.jpg" --act 190 63 'Type "hello from kilat" into the text box' >/dev/null
+kilat probe --out "$T/x.jpg" --act 190 69 'Type "hello from kilat" into the text box' >/dev/null
 sleep 1; shot 2-task-typed
-kilat probe --out "$T/x.jpg" --act 412 63 '' >/dev/null
+kilat probe --out "$T/x.jpg" --act 454 66 '' >/dev/null
 sleep 4; shot 3-running
 if [ -n "${KEEP:-}" ]; then echo "running on DISPLAY=:98; Ctrl-C to stop"; trap - EXIT; trap 'cleanup' INT TERM; wait; fi

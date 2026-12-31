@@ -25,5 +25,7 @@ keyboard. Rust workspace (`crates/core`, `crates/cli`). Design lives in `PLAN.md
   **Stop the VM (`make vm-down` / `make win-down`) as soon as a run ends and never leave one running idle**: each takes 6 GB
   of RAM on a shared box (an OOM kill hit another agent).
 - `make app-demo` runs the Tauri app on a private Xvfb with a fake model; never open the app and press Start on the real desktop.
+  `make check` skips `app/`: run `cd app && cargo fmt && cargo clippy -- -D warnings` before an app PR, and `make app-window-check app-stop-check`.
+  The page is embedded at build time, so `cargo build` again after editing `app/ui`.
 - `testenv/README` explains the container and its helper scripts (they use Mutter's own D-Bus API, only to approve the
   portal dialog and take screenshots).

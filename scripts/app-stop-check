@@ -20,8 +20,8 @@ kilat settings acknowledge >/dev/null
 sleep 6
 api() { curl -s --unix-socket "$XDG_RUNTIME_DIR/kilat.sock" "$@"; }
 active() { api http://kilat/v1/status | python3 -c "import json,sys;print(json.load(sys.stdin)['active'] or '')"; }
-kilat probe --out "$T/x.jpg" --act 190 63 'Type "delete everything" into the text box' >/dev/null; sleep 1
-kilat probe --out "$T/x.jpg" --act 412 63 '' >/dev/null
+kilat probe --out "$T/x.jpg" --act 190 69 'Type "delete everything" into the text box' >/dev/null; sleep 1
+kilat probe --out "$T/x.jpg" --act 454 66 '' >/dev/null
 for _ in $(seq 20); do [ -n "$(active)" ] && break; sleep 0.5; done
 id=$(active); [ -n "$id" ] || { echo "FAIL: no run started"; exit 1; }
 sleep 3; echo "running: $id"
