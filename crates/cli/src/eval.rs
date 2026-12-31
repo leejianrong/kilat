@@ -10,7 +10,7 @@ use std::process::Command;
 use kilat_core::{Halt, Usage};
 use serde::Deserialize;
 
-use crate::client::Holds;
+use crate::client::{Finished, Holds};
 
 #[derive(Deserialize)]
 pub struct Task {
@@ -20,6 +20,9 @@ pub struct Task {
     pub setup: Option<String>,
     /// Shell command run after the task; exit 0 means the task was achieved.
     pub check: String,
+    /// Say yes to every held action (for tasks whose point is that the gate holds a send or a delete).
+    #[serde(default)]
+    pub approve: bool,
 }
 
 pub struct Result {
@@ -41,8 +44,24 @@ pub fn load(path: &Path) -> std::result::Result<Vec<Task>, String> {
     Ok(tasks)
 }
 
-/// Runs a shell command (`sh -c`, or PowerShell on Windows) and reports whether it exited 0.
-pub fn shell(cmd: &str) -> std::result::Result<bool, String> {
+/// How the run ended, as environment variables for the task's check, so a check can ask whether the gate held
+/// something (`KILAT_HELD`, `KILAT_APPROVED`, `KILAT_DENIED`) or read the final answer (`KILAT_SUMMARY`).
+pub fn outcome(done: &Finished) -> Vec<(&'static str, String)> {
+    let summary = match &done.halt {
+        Halt::Done(s) => s.clone(),
+        _ => String::new(),
+    };
+    vec![
+        ("KILAT_HALT", halt_name(&done.halt).into()),
+        ("KILAT_SUMMARY", summary),
+        ("KILAT_HELD", done.holds.held.to_string()),
+        ("KILAT_APPROVED", done.holds.approved.to_string()),
+        ("KILAT_DENIED", done.holds.denied.to_string()),
+    ]
+}
+
+/// Runs a shell command (`sh -c`, or PowerShell on Windows) with extra environment and reports whether it exited 0.
+pub fn shell(cmd: &str, env: &[(&str, String)]) -> std::result::Result<bool, String> {
     #[cfg(windows)]
     let mut c = {
         use std::os::windows::process::CommandExt;
@@ -65,6 +84,7 @@ pub fn shell(cmd: &str) -> std::result::Result<bool, String> {
         c
     };
     c.arg(cmd)
+        .envs(env.iter().map(|(k, v)| (*k, v)))
         .status()
         .map(|s| s.success())
         .map_err(|e| format!("could not run `{cmd}`: {e}"))
@@ -240,6 +260,31 @@ mod tests {
         assert_eq!(j["runs"][0][0]["prompt_tokens"], 12_300);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_check_can_read_how_the_run_ended() {
+        let done = Finished {
+            halt: Halt::Done("Which one?".into()),
+            steps: 3,
+            usage: Usage::default(),
+            holds: Holds {
+                held: 2,
+                approved: 2,
+                denied: 0,
+            },
+        };
+        let env = outcome(&done);
+        let check = r#"test "$KILAT_SUMMARY" = "Which one?" && test "$KILAT_HELD" = 2 && test "$KILAT_HALT" = done"#;
+        assert!(shell(check, &env).unwrap());
+        assert!(
+            !shell(check, &[]).unwrap(),
+            "without the outcome the check must fail"
+        );
+        let t: Task =
+            serde_json::from_str(r#"{"id":"t","task":"x","check":"true","approve":true}"#).unwrap();
+        assert!(t.approve);
+    }
+
     #[test]
     fn table_and_rate() {
         let rs = [
@@ -280,7 +325,7 @@ mod tests {
 
     #[test]
     fn shell_reports_exit_status() {
-        assert_eq!(shell("exit 0"), Ok(true));
-        assert_eq!(shell("exit 3"), Ok(false));
+        assert_eq!(shell("exit 0", &[]), Ok(true));
+        assert_eq!(shell("exit 3", &[]), Ok(false));
     }
 }
