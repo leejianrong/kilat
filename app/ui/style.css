@@ -33,6 +33,11 @@ button:disabled { opacity: .4; cursor: default; }
 #steps img { width: 100%; border-radius: 6px; display: block; margin-top: 6px; }
 .muted { color: var(--muted); }
 .mono { font-family: var(--mono); font-size: 13px; }
+#meter { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+#spend { margin-right: auto; }
+#cap { width: 54px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--fg); font: 12px var(--mono); }
+#model { max-width: 190px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--ink); color: var(--soft); font: 12px var(--mono); appearance: none; padding-right: 22px; background: var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239aa6c6' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 7px center; }
+body.mode-pill #meter { display: none; }
 .said { border-color: var(--gold) !important; color: var(--fg) !important; }
 [hidden] { display: none !important; }
 body.mode-pill #new { display: none !important; }

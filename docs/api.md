@@ -7,8 +7,8 @@ port. One session is active at a time. JSON in and out; errors are `{"error": ".
 | Call | Does | Answers |
 |------|------|---------|
 | `GET /v1/status` | Version and the active session | `{"version", "active": id or null}` |
-| `POST /v1/sessions` | Starts a session | `201 {"id"}`; `409 {"error", "active": id}` if one is running; `400` empty task; `422` bad body |
-| `GET /v1/sessions/{id}` | State of a session | `{"id", "task", "state": "running" or "ended", "events", "halt"}` |
+| `POST /v1/sessions` | Starts a session; optional `max_cost` (US dollars: halts with `cost_budget` once the calls have cost that, checked before each step, so it can overshoot by a step) and `price` (`{"input","output"}`, dollars per million tokens, default from the model's profile) | `201 {"id"}`; `409 {"error", "active": id}` if one is running; `400` empty task; `422` bad body |
+| `GET /v1/sessions/{id}` | State of a session | `{"id", "task", "state": "running" or "ended", "events", "halt", "usage", "cost"}` (`cost` is null without a price) |
 | `GET /v1/sessions/{id}/events` | Server-sent events: every event from the start, then live, closing after the last | one `data:` line per event |
 | `GET /v1/sessions/{id}/steps/{n}` | The screenshot the model saw at step n | `image/jpeg`, or `404` |
 | `POST /v1/sessions/{id}/confirm` | Answers the held action: body `{"allowed": true or false}` | `204`; `409` if nothing is waiting |

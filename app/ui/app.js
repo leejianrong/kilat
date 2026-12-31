@@ -10,6 +10,7 @@ let session = null; // id of the session shown, while it runs
 let mode = "full";
 let restoreMode = null; // the pill makes room for the question, then goes back
 let askedAt = 0;
+let price = null; // dollars per task from the cap box, or null for no cap
 
 async function api(method, path, body) {
   const r = await invoke("api", { method, path, body: body === undefined ? null : JSON.stringify(body) });
@@ -19,7 +20,16 @@ async function api(method, path, body) {
 }
 
 function setState(text) { $("state").textContent = text; }
+async function showSpend() {
+  if (!session) return;
+  const { json } = await api("GET", `/v1/sessions/${session}`);
+  if (!json || !json.usage) return;
+  const tok = json.usage.prompt_tokens + json.usage.completion_tokens;
+  const k = tok >= 1000 ? `${(tok / 1000).toFixed(1)}k` : `${tok}`;
+  $("spend").textContent = json.cost == null ? `${k} tok` : `${k} tok · ${(json.cost * 100).toFixed(2)}¢`;
+}
 function setRunning(running) {
+  $("model").disabled = running;
   $("stop").disabled = !running;
   $("new").hidden = !running;
   $("task").placeholder = running ? "Tell Kilat something mid-task" : "Ask Kilat to do something";
@@ -71,7 +81,7 @@ async function thumbnail(step) {
 function onEvent(e) {
   switch (e.kind) {
     case "captured": addStep(e.step); thumbnail(e.step); break;
-    case "acted": note(e.step, `${e.proposal.intent} — ${describe(e.proposal)}`); break;
+    case "acted": showSpend(); note(e.step, `${e.proposal.intent} — ${describe(e.proposal)}`); break;
     case "confirming":
       ask(e);
       $("confirm-intent").textContent = e.intent;
@@ -83,7 +93,7 @@ function onEvent(e) {
     case "invalid": note(e.step, `The model's reply was unusable: ${e.problem}`, "muted"); break;
     case "halted": {
       const h = e.halt.halt;
-      const text = { done: "Finished", failed: "The model gave up", stopped: "Stopped", step_budget: "Out of steps", time_budget: "Out of time" }[h] || h;
+      const text = { done: "Finished", failed: "The model gave up", stopped: "Stopped", step_budget: "Out of steps", time_budget: "Out of time", cost_budget: "Hit the cost cap" }[h] || h;
       note(e.step, text, `halt-${h}`);
       setState(text);
       setRunning(false);
@@ -151,7 +161,10 @@ async function start(ev) {
     return api("POST", `/v1/sessions/${session}/messages`, { text: task });
   }
   $("notice").hidden = true;
-  const r = await api("POST", "/v1/sessions", { task });
+  const cap = parseFloat($("cap").value);
+  localStorage.setItem("cap", $("cap").value);
+  $("spend").textContent = "0 tok";
+  const r = await api("POST", "/v1/sessions", cap > 0 ? { task, max_cost: cap } : { task });
   if (r.status === 201) return attach(r.json.id);
   if (r.status === 409) return attach(r.json.active); // someone else started one: watch it
   if (r.status === 412) return showNotice(r.json.notice);
@@ -171,6 +184,14 @@ function showNotice(text) {
   n.append(b);
 }
 
+async function loadModels() {
+  const { json } = await api("GET", "/v1/settings");
+  if (!json) return;
+  const names = [...new Set([json.model, ...Object.keys(json.profiles || {})].filter(Boolean))];
+  $("model").replaceChildren(...names.map((n) => Object.assign(document.createElement("option"), { value: n, textContent: n, selected: n === json.model })));
+}
+$("model").addEventListener("change", () => api("PUT", "/v1/settings", { model: $("model").value }));
+$("cap").value = localStorage.getItem("cap") || "";
 $("task-form").addEventListener("submit", start);
 $("new").addEventListener("click", async () => {
   if (session) await api("POST", `/v1/sessions/${session}/stop`);
@@ -217,6 +238,7 @@ listen("kilat-event", (m) => onEvent(JSON.parse(m.payload)));
   showPin(w.pinned);
   if (!w.pin_supported) { $("pin").disabled = true; $("pin").title = "This desktop does not let an app stay on top of other windows."; }
   try {
+    await loadModels();
     const s = await api("GET", "/v1/status");
     setState(`daemon ${s.json.version}`);
     if (s.json.active) attach(s.json.active);

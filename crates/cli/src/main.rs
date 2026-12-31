@@ -125,6 +125,12 @@ enum SettingsCmd {
         relative_coords: Option<bool>,
         #[arg(long)]
         no_tools: Option<bool>,
+        /// US dollars per million input tokens, to show and cap the cost of a task.
+        #[arg(long)]
+        price_in: Option<f64>,
+        /// US dollars per million output tokens.
+        #[arg(long)]
+        price_out: Option<f64>,
     },
     /// Save the API key in the keyring. Read from a hidden prompt, or from standard input when piped; never an argument.
     SetKey,
@@ -160,6 +166,8 @@ impl ModelArgs {
             model: self.model.clone().unwrap_or_default(),
             no_tools: self.no_tools,
             relative_coords: self.relative_coords,
+            max_cost: None,
+            price: None,
             limits: self.limits.clone(),
             api_key: None,
         }
@@ -202,6 +210,7 @@ fn describe(e: &Event) -> String {
             Halt::Stopped => format!("{step:>2}. stopped"),
             Halt::StepBudget => format!("{step:>2}. out of steps"),
             Halt::TimeBudget => format!("{step:>2}. out of time"),
+            Halt::CostBudget => format!("{step:>2}. spent the cost cap"),
             Halt::Failed(why) => format!("{step:>2}. failed: {why}"),
             Halt::Done(_) => format!("{step:>2}. finished"),
         },
@@ -216,7 +225,7 @@ async fn run_task<C: Computer, F: Confirmer>(
     session: &daemon::Session,
     mut on_event: impl FnMut(&Event),
 ) -> Result<kilat_core::Outcome, String> {
-    let (id, meter) = (&session.id, &session.meter);
+    let (id, meter) = (&session.id, &session.live.meter);
     let cfg = req.config();
     let provider = OpenAiProvider::new(cfg.clone())
         .map_err(|e| e.to_string())?
@@ -234,7 +243,7 @@ async fn run_task<C: Computer, F: Confirmer>(
         &provider,
         confirmer,
         session.stop_signal(),
-        &session.steer,
+        &session.live,
         &req.task,
         req.budget(),
         |e| {
@@ -522,9 +531,12 @@ async fn settings_cmd(action: Option<SettingsCmd>) -> Result<(), String> {
             model,
             relative_coords,
             no_tools,
+            price_in,
+            price_out,
         }) => {
             client::settings_set(serde_json::json!({ "profile": {
-                "model": model, "relative_coords": relative_coords, "no_tools": no_tools } }))
+                "model": model, "relative_coords": relative_coords, "no_tools": no_tools,
+                "price_in": price_in, "price_out": price_out } }))
             .await
         }
         Some(SettingsCmd::SetKey) => {

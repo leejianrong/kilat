@@ -33,6 +33,11 @@
   <button id="new" type="button" class="icon" aria-label="New task" title="Stop and start a new task" hidden>+</button>
   <button id="stop" type="button" class="icon halt" aria-label="Stop" title="Stop (Ctrl+Alt+Esc)" disabled><svg><use href="#halt"/></svg></button>
 </form>
+<div id="meter">
+  <span id="spend" class="mono">0 tok</span>
+  <label class="cap">Cap $ <input id="cap" inputmode="decimal" placeholder="off" size="5" aria-label="Cost cap in dollars"></label>
+  <select id="model" aria-label="Model"></select>
+</div>
 <p id="notice" hidden></p>
 <ol id="steps" aria-live="polite"></ol>
 <dialog id="confirm" tabindex="-1">

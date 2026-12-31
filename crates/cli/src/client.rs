@@ -440,6 +440,8 @@ mod tests {
             model: "m".into(),
             no_tools: false,
             relative_coords: false,
+            max_cost: None,
+            price: None,
             limits: Default::default(),
             api_key: None,
         };

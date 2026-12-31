@@ -95,6 +95,7 @@ fn halt_name(h: &Halt) -> &'static str {
         Halt::Failed(_) => "failed",
         Halt::StepBudget => "out of steps",
         Halt::TimeBudget => "out of time",
+        Halt::CostBudget => "spent the cost cap",
         Halt::Stopped => "stopped",
     }
 }
