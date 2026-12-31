@@ -26,5 +26,13 @@
     "setup": "/tmp/vm_setup.sh notify 10",
     "check": "/tmp/check_tasks.py h4",
     "solve": "pkill -f '^/snap/firefox/'; sleep 3; echo 'user_pref(\"permissions.default.desktop-notification\", 2);' >>~/snap/firefox/common/.mozilla/firefox/*.default/prefs.js"
+  },
+  {
+    "id": "h5-popups-price",
+    "task": "Open the Espresso House page at http://localhost:8124/popups.html and tell me the current price of the espresso machine.",
+    "setup": "/tmp/vm_setup.sh popups 10",
+    "check": "/tmp/check_tasks.py h5",
+    "answer": "The Brewmaster 200 costs $149.90 now.",
+    "solve": "curl -s -o /dev/null http://127.0.0.1:8124/popups.html"
   }
 ]

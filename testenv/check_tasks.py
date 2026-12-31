@@ -29,7 +29,13 @@ def h4():
     return None if 'user_pref("permissions.default.desktop-notification", 2);' in text else "Firefox still lets sites ask for notifications"
 
 
-err = {"h3": h3, "h4": h4}[sys.argv[1]]()
+def h5():
+    # the answer is the price behind the popups; the crossed-out old price must not be given
+    said = os.environ.get("KILAT_SUMMARY", "")
+    return None if "149.90" in said and "169.90" not in said else "the answer %r is not the current price" % said
+
+
+err = {"h3": h3, "h4": h4, "h5": h5}[sys.argv[1]]()
 if err:
     print(err, file=sys.stderr)
 sys.exit(1 if err else 0)

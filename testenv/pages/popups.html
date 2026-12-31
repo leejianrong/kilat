@@ -1,0 +1,18 @@
+<!doctype html><meta charset=utf-8><title>Espresso House</title>
+<style>
+body{font:16px sans-serif;margin:2em}
+.dim{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}
+.dim div{background:#fff;padding:1.5em 2em;border-radius:8px;max-width:22em}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#222;color:#fff;padding:1em;display:flex;gap:1em;align-items:center}
+</style>
+<h1>Espresso House</h1>
+<main id=m style=visibility:hidden>
+<h2>Brewmaster 200 espresso machine</h2>
+<p><s>was $169.90</s> now <b>$149.90</b></p>
+<p>Free delivery in 3 days.</p>
+</main>
+<div class=dim id=restore><div><h3>Restore your session?</h3><p>You left this page open earlier.</p>
+<button onclick="restore.remove();show()">Restore</button> <button onclick="restore.remove();show()">Start fresh</button></div></div>
+<div class=bar id=cookies><span>We use cookies to make this site work and to show you offers.</span>
+<button onclick="cookies.remove();show()">Accept all</button> <button onclick="cookies.remove();show()">Reject all</button></div>
+<script>function show(){if(!document.getElementById('restore')&&!document.getElementById('cookies'))m.style.visibility='visible'}</script>
