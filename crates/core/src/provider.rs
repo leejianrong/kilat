@@ -89,6 +89,19 @@ impl std::ops::AddAssign for Usage {
     }
 }
 
+/// What a model costs, in US dollars per million tokens.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Price {
+    pub input: f64,
+    pub output: f64,
+}
+
+impl Price {
+    pub fn cost(&self, u: &Usage) -> f64 {
+        (u.prompt_tokens as f64 * self.input + u.completion_tokens as f64 * self.output) / 1e6
+    }
+}
+
 /// A shared running total, so a session can show usage while its run is still going.
 #[derive(Clone, Default)]
 pub struct UsageMeter(Arc<Mutex<Usage>>);

@@ -136,6 +136,10 @@ app-approve-check: build ## a held click shows a ringed crop; Enter allows and E
 	cd app && cargo build
 	scripts/app-approve-check
 
+app-meter-check: build ## spend shown in the app, a cost cap that stops the task, a model picker, on a private display
+	cd app && cargo build
+	scripts/app-meter-check
+
 app-video: build ## record the app story (task, steps, confirm dialog, Deny) as dist/app-demo/kilat-demo.mp4, silent with captions
 	cd app && cargo build
 	scripts/app-video
@@ -143,4 +147,4 @@ app-video: build ## record the app story (task, steps, confirm dialog, Deny) as 
 win-eval: ## Windows suite on the VM: fake-model baseline 0/4, then oracle 4/4. make win-eval EXE=path/to/kilat.exe (from CI's kilat-windows artifact)
 	testenv/win_eval_check.sh $(EXE)
 
-.PHONY: bench-test bench-setup bench-capture bench bench-report help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-matrix vm-down vm-record win-up win-down win-eval app-demo app-window-check app-stop-check app-seethrough-check app-steer-check app-approve-check app-video
+.PHONY: bench-test bench-setup bench-capture bench bench-report help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-matrix vm-down vm-record win-up win-down win-eval app-demo app-window-check app-stop-check app-seethrough-check app-steer-check app-approve-check app-meter-check app-video

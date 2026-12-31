@@ -1,0 +1,32 @@
+#!/bin/bash
+# Copyright 2026 Kilat contributors
+# SPDX-License-Identifier: Apache-2.0
+# KIL-93 on a private Xvfb: with a price saved for the model, a task typed in the app with a cap of $0.15 shows its spend and
+# stops at the cap (each fake-model call is $0.10); the picker lists the saved models and a pick is what the next task uses.
+# Screenshot: dist/app-demo/meter.png. Never touches your desktop. Needs `make build && (cd app && cargo build)`.
+set -eu
+cd "$(dirname "$0")/.."
+BIN=$PWD/target/debug; APP=$PWD/app/target/debug/kilat-app
+T=$(mktemp -d); chmod 700 "$T"; PIDS=()
+trap 'kill "${PIDS[@]}" 2>/dev/null || true; rm -rf "${T:?}"' EXIT
+export DISPLAY=:91 XDG_SESSION_TYPE=x11 GDK_BACKEND=x11 WEBKIT_DISABLE_COMPOSITING_MODE=1
+export XDG_CONFIG_HOME=$T/config XDG_STATE_HOME=$T/state XDG_RUNTIME_DIR=$T/run PATH=$BIN:$PATH KILAT_API_KEY=demo
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR" dist/app-demo
+Xvfb :91 -screen 0 1280x800x24 >/dev/null 2>&1 & PIDS+=($!)
+python3 testenv/fake_model.py 8091 >"$T/model.log" 2>&1 & PIDS+=($!)
+sleep 1
+kilat settings set --base-url http://127.0.0.1:8091/v1 --model fake --no-tools true >/dev/null
+kilat settings profile fake --price-in 100 --price-out 0 >/dev/null
+kilat settings profile spare --no-tools true >/dev/null
+kilat settings acknowledge >/dev/null
+"$APP" >"$T/app.log" 2>&1 & PIDS+=($!)
+sleep 6
+api() { curl -s --unix-socket "$XDG_RUNTIME_DIR/kilat.sock" -H 'Content-Type: application/json' "$@"; }
+kilat probe --out "$T/x.jpg" --act 403 113 '0.15' >/dev/null
+kilat probe --out "$T/x.jpg" --act 190 69 'Type "hello" into the text box' >/dev/null; sleep 1
+kilat probe --out "$T/x.jpg" --act 454 66 '' >/dev/null
+sleep 8; kilat probe --out dist/app-demo/meter.png >/dev/null
+id=$(ls "$XDG_STATE_HOME/kilat/sessions" | tail -1)
+api "http://kilat/v1/sessions/$id" | tee "$T/s" ; echo
+grep -q '"halt":"cost_budget"' "$T/s" && echo "stopped at the cap: OK" || { echo "FAIL: no cost_budget halt"; exit 1; }
+api http://kilat/v1/settings | grep -q '"spare"' && echo "picker has the saved models: OK" || { echo FAIL; exit 1; }

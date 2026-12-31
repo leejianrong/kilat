@@ -5,7 +5,7 @@
 //! The CLI and the UI are clients of this API. Nothing listens on a network port.
 
 use crate::transport;
-use kilat_core::UsageMeter;
+use kilat_core::{Live, Price};
 use std::convert::Infallible;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -81,6 +81,12 @@ pub struct RunRequest {
     /// The model answers with coordinates on a 1000x1000 grid, not in screenshot pixels.
     #[serde(default)]
     pub relative_coords: bool,
+    /// Stop the task once the model calls have cost this many US dollars. Needs a price.
+    #[serde(default)]
+    pub max_cost: Option<f64>,
+    /// US dollars per million tokens; filled from the model's profile when absent.
+    #[serde(default)]
+    pub price: Option<Price>,
     #[serde(flatten)]
     pub limits: Limits,
     #[serde(skip)]
@@ -115,6 +121,8 @@ impl RunRequest {
             confirm_timeout: Duration::from_secs(self.limits.confirm_timeout),
             max_actions_per_sec: self.limits.max_actions_per_sec,
             relative_coords: self.relative_coords,
+            max_cost: self.max_cost,
+            price: self.price,
         }
     }
 }
@@ -128,14 +136,14 @@ pub struct Session {
     ended: AtomicBool,
     stop: Notify,
     pending: Mutex<Option<oneshot::Sender<bool>>>,
-    pub meter: UsageMeter,
+    /// Messages from the person going in and the usage total coming out, shared with the agent loop.
+    pub live: Live,
     pub fence: Arc<Fence>,
-    /// Messages from the person, taken by the agent loop at the start of its next step.
-    pub steer: Mutex<Vec<String>>,
+    price: Option<Price>,
 }
 
 impl Session {
-    fn new(id: String, task: String, fence: Arc<Fence>) -> Arc<Session> {
+    fn new(id: String, task: String, fence: Arc<Fence>, price: Option<Price>) -> Arc<Session> {
         Arc::new(Session {
             id,
             task,
@@ -144,9 +152,9 @@ impl Session {
             ended: AtomicBool::new(false),
             stop: Notify::new(),
             pending: Mutex::new(None),
-            meter: UsageMeter::default(),
+            live: Live::default(),
             fence,
-            steer: Mutex::default(),
+            price,
         })
     }
 
@@ -331,6 +339,15 @@ async fn start(State(app): State<Shared>, Json(mut req): Json<RunRequest>) -> Re
     if let Some(p) = stored.profiles.get(&req.model) {
         req.no_tools |= p.no_tools;
         req.relative_coords |= p.relative_coords;
+        if let (None, Some(input), Some(output)) = (req.price, p.price_in, p.price_out) {
+            req.price = Some(Price { input, output });
+        }
+    }
+    if req.max_cost.is_some() && req.price.is_none() {
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a cost cap needs a price: `kilat settings profile MODEL --price-in X --price-out Y` (dollars per million tokens)",
+        );
     }
     let resolved = Stored {
         base_url: Some(req.base_url.clone()),
@@ -367,7 +384,12 @@ async fn start(State(app): State<Shared>, Json(mut req): Json<RunRequest>) -> Re
             .map_or(0, |d| d.as_millis());
         let newest = all.iter().filter_map(|s| s.id.parse::<u128>().ok()).max();
         let id = next_id(newest, ms);
-        let s = Session::new(id.to_string(), req.task.clone(), app.fence.clone());
+        let s = Session::new(
+            id.to_string(),
+            req.task.clone(),
+            app.fence.clone(),
+            req.price,
+        );
         *active = Some(s.clone());
         all.push(s.clone());
         if all.len() > KEEP_SESSIONS {
@@ -423,6 +445,8 @@ struct ProfileBody {
     model: String,
     relative_coords: Option<bool>,
     no_tools: Option<bool>,
+    price_in: Option<f64>,
+    price_out: Option<f64>,
 }
 
 async fn put_settings(State(app): State<Shared>, Json(b): Json<SettingsBody>) -> Response {
@@ -439,6 +463,8 @@ async fn put_settings(State(app): State<Shared>, Json(b): Json<SettingsBody>) ->
         let saved = new.profiles.entry(p.model).or_default();
         saved.relative_coords = p.relative_coords.unwrap_or(saved.relative_coords);
         saved.no_tools = p.no_tools.unwrap_or(saved.no_tools);
+        saved.price_in = p.price_in.or(saved.price_in);
+        saved.price_out = p.price_out.or(saved.price_out);
     }
     if let Err(e) = new.validate() {
         return error(StatusCode::UNPROCESSABLE_ENTITY, &e);
@@ -485,7 +511,8 @@ async fn show(State(app): State<Shared>, UrlPath(id): UrlPath<String>) -> Respon
         .map(|e| e["halt"].clone());
     let body = json!({
         "id": s.id, "task": s.task, "state": if s.ended() { "ended" } else { "running" },
-        "events": log.len(), "halt": halt, "usage": s.meter.snapshot(),
+        "events": log.len(), "halt": halt, "usage": s.live.meter.snapshot(),
+        "cost": s.price.map(|p| p.cost(&s.live.meter.snapshot())),
     });
     Json(body).into_response()
 }
@@ -596,7 +623,7 @@ async fn message(
     if text.is_empty() {
         return error(StatusCode::BAD_REQUEST, "empty message");
     }
-    s.steer.lock().unwrap().push(text.to_owned());
+    s.live.steer.lock().unwrap().push(text.to_owned());
     StatusCode::ACCEPTED.into_response()
 }
 
@@ -655,7 +682,7 @@ impl Launch for Scripted {
             });
             if req.task == "steer" {
                 let said = loop {
-                    if let Some(t) = s.steer.lock().unwrap().pop() {
+                    if let Some(t) = s.live.steer.lock().unwrap().pop() {
                         break t;
                     }
                     tokio::time::sleep(Duration::from_millis(10)).await;
@@ -671,7 +698,8 @@ impl Launch for Scripted {
                 return;
             }
             if req.task == "plain" {
-                s.meter
+                s.live
+                    .meter
                     .add(&json!({"usage": {"prompt_tokens": 100, "completion_tokens": 5}}));
                 s.record(&Event::Halted {
                     step: 1,
@@ -903,6 +931,37 @@ mod tests {
             call(&app, "POST", &path, say("late")).await.0,
             StatusCode::CONFLICT
         );
+    }
+
+    #[tokio::test]
+    async fn a_price_turns_usage_into_dollars_and_a_cap_needs_one() {
+        let app = router(Scripted, Env::for_test(true));
+        let body = |extra: Value| {
+            let mut b = start_body("plain").unwrap();
+            b.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            Some(b)
+        };
+        let (status, _) = call(&app, "POST", "/v1/sessions", body(json!({"max_cost": 0.5}))).await;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a cap without a price is refused"
+        );
+        let price = json!({"input": 10.0, "output": 100.0});
+        let id = start_ok_with(
+            &app,
+            body(json!({"max_cost": 0.5, "price": price})).unwrap(),
+        )
+        .await;
+        wait_ended(&app, &id).await;
+        let (_, shown) = call(&app, "GET", &format!("/v1/sessions/{id}"), None).await;
+        // 100 prompt tokens at $10 per million plus 5 completion tokens at $100 per million.
+        let cost = serde_json::from_str::<Value>(&shown).unwrap()["cost"]
+            .as_f64()
+            .unwrap();
+        assert!((cost - 0.0015).abs() < 1e-9, "{shown}");
     }
 
     #[tokio::test]

@@ -15,7 +15,7 @@ use crate::action::{Action, Proposal, Risk, Step};
 use crate::computer::Computer;
 use crate::geometry::Scale;
 use crate::policy::{gate, Gate};
-use crate::provider::{Message, Part, Provider, ProviderError, Role, Verdict};
+use crate::provider::{Message, Part, Price, Provider, ProviderError, Role, UsageMeter, Verdict};
 
 /// Consecutive unusable replies tolerated before giving up. Each one is shown back to the model.
 const MAX_INVALID: u32 = 2;
@@ -35,6 +35,16 @@ pub struct Budget {
     pub max_actions_per_sec: u32,
     /// The model answers on a 1000x1000 grid over the whole screen (Qwen-VL does) instead of in screenshot pixels.
     pub relative_coords: bool,
+    /// Stop once the model calls have cost this many dollars at `price`. Only checked when both are set.
+    pub max_cost: Option<f64>,
+    pub price: Option<Price>,
+}
+
+/// What a running task shares with the outside: messages from the person going in, the usage total coming out.
+#[derive(Default)]
+pub struct Live {
+    pub steer: Mutex<Vec<String>>,
+    pub meter: UsageMeter,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +54,8 @@ pub enum Halt {
     Failed(String),
     StepBudget,
     TimeBudget,
+    /// The model calls have cost what the person allowed for this task.
+    CostBudget,
     /// The user ran `kilat stop`.
     Stopped,
 }
@@ -55,7 +67,7 @@ impl Halt {
             Halt::Done(_) => 0,
             Halt::Failed(_) => 1,
             Halt::Stopped => 2,
-            Halt::StepBudget | Halt::TimeBudget => 3,
+            Halt::StepBudget | Halt::TimeBudget | Halt::CostBudget => 3,
         }
     }
 }
@@ -185,7 +197,7 @@ pub async fn run<C: Computer, P: Provider, F: Confirmer>(
         provider,
         confirmer,
         stop,
-        &Mutex::default(),
+        &Live::default(),
         task,
         budget,
         observe,
@@ -193,7 +205,7 @@ pub async fn run<C: Computer, P: Provider, F: Confirmer>(
     .await
 }
 
-/// `run`, plus a queue of messages from the person: whatever is in `steer` at the start of a step goes to the model with
+/// `run`, plus a queue of messages from the person: whatever is in `live.steer` at the start of a step goes to the model with
 /// that step's screenshot, so a correction lands on the next request instead of waiting for the task to end.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_steered<C: Computer, P: Provider, F: Confirmer>(
@@ -201,7 +213,7 @@ pub async fn run_steered<C: Computer, P: Provider, F: Confirmer>(
     provider: &P,
     confirmer: &F,
     stop: &Notify,
-    steer: &Mutex<Vec<String>>,
+    live: &Live,
     task: &str,
     budget: Budget,
     mut observe: impl FnMut(&Event),
@@ -217,6 +229,11 @@ pub async fn run_steered<C: Computer, P: Provider, F: Confirmer>(
         }
         if start.elapsed() >= budget.max_time {
             return finish(step, Halt::TimeBudget, &mut observe);
+        }
+        if let (Some(max), Some(price)) = (budget.max_cost, budget.price) {
+            if price.cost(&live.meter.snapshot()) >= max {
+                return finish(step, Halt::CostBudget, &mut observe);
+            }
         }
         step += 1;
         let captured = match or_stop(stop, computer.capture()).await {
@@ -255,7 +272,7 @@ pub async fn run_steered<C: Computer, P: Provider, F: Confirmer>(
             !turns.is_empty(),
             budget.relative_coords,
         );
-        for said in std::mem::take(&mut *steer.lock().expect("steer queue")) {
+        for said in std::mem::take(&mut *live.steer.lock().expect("steer queue")) {
             text.push_str(&format!("\nThe user says: {said}"));
             observe(&Event::Steered { step, text: said });
         }
@@ -613,6 +630,8 @@ mod tests {
             confirm_timeout: Duration::from_millis(100),
             max_actions_per_sec: 0,
             relative_coords: false,
+            max_cost: None,
+            price: None,
         }
     }
 
@@ -810,19 +829,22 @@ mod tests {
     #[tokio::test]
     async fn a_message_sent_mid_run_reaches_the_next_request_and_stays_in_the_history() {
         let p = Scripted::new(vec![Ok(click(1, 1)), Ok(click(2, 2)), Ok(done())]);
-        let steer = Mutex::new(Vec::new());
+        let live = Live::default();
         let mut events = vec![];
         run_steered(
             &mut FakeComputer { performed: vec![] },
             &p,
             &person(true),
             &Notify::new(),
-            &steer,
+            &live,
             "do it",
             budget(),
             |e| {
                 if matches!(e, Event::Acted { step: 1, .. }) {
-                    steer.lock().unwrap().push("not that one, the other".into());
+                    live.steer
+                        .lock()
+                        .unwrap()
+                        .push("not that one, the other".into());
                 }
                 events.push(e.clone())
             },
@@ -837,6 +859,42 @@ mod tests {
             step: 2,
             text: "not that one, the other".into()
         }));
+    }
+
+    #[tokio::test]
+    async fn the_run_ends_when_the_calls_have_cost_what_the_person_allowed() {
+        let p = Scripted::new((0..6).map(|i| Ok(click(i, 1))).collect());
+        let live = Live::default();
+        let b = Budget {
+            max_cost: Some(1.5),
+            price: Some(Price {
+                input: 10.0,
+                output: 0.0,
+            }),
+            ..budget()
+        };
+        // Every step uses 100k prompt tokens: $1 at $10 per million.
+        let out = run_steered(
+            &mut FakeComputer { performed: vec![] },
+            &p,
+            &person(true),
+            &Notify::new(),
+            &live,
+            "do it",
+            b,
+            |e| {
+                if matches!(e, Event::Acted { .. }) {
+                    live.meter.add(&serde_json::json!({"usage": {"prompt_tokens": 100000, "completion_tokens": 0}}));
+                }
+            },
+        )
+        .await;
+        assert_eq!(out.halt, Halt::CostBudget);
+        assert_eq!(
+            p.seen.borrow().len(),
+            2,
+            "two steps ran, the third was refused"
+        );
     }
 
     #[tokio::test]

@@ -33,13 +33,16 @@ pub struct Stored {
 }
 
 /// How a model has to be talked to. Either flag on the request or in the profile turns the quirk on.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile {
     /// Answers with coordinates on a 1000x1000 grid (Qwen-VL).
     pub relative_coords: bool,
     /// No tool calling: the action comes back as JSON text.
     pub no_tools: bool,
+    /// US dollars per million input and output tokens, for the cost shown and capped in the companion.
+    pub price_in: Option<f64>,
+    pub price_out: Option<f64>,
 }
 
 impl Stored {
