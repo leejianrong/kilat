@@ -76,6 +76,9 @@ pub struct RunRequest {
     pub model: String,
     #[serde(default)]
     pub no_tools: bool,
+    /// The model answers with coordinates on a 1000x1000 grid, not in screenshot pixels.
+    #[serde(default)]
+    pub relative_coords: bool,
     #[serde(flatten)]
     pub limits: Limits,
     #[serde(skip)]
@@ -109,6 +112,7 @@ impl RunRequest {
             max_time: Duration::from_secs(self.limits.max_time),
             confirm_timeout: Duration::from_secs(self.limits.confirm_timeout),
             max_actions_per_sec: self.limits.max_actions_per_sec,
+            relative_coords: self.relative_coords,
         }
     }
 }
