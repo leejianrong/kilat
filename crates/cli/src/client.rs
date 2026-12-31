@@ -70,10 +70,31 @@ async fn call(method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Va
     Ok((code, serde_json::from_slice(&bytes).unwrap_or(Value::Null)))
 }
 
+/// True when this process has KILAT_API_KEY, the idle daemon was started without one, and so cannot use it.
+async fn stale_for_key() -> bool {
+    if std::env::var("KILAT_API_KEY").map_or(true, |k| k.is_empty()) {
+        return false;
+    }
+    let Ok((_, status)) = call("GET", "/v1/status", None).await else {
+        return false;
+    };
+    status["env_key"].as_bool() == Some(false) && status["active"].is_null()
+}
+
 /// Connects to the daemon, starting one in the background if none answers. Its log is in the state directory.
 async fn ensure_daemon() -> Result<(), String> {
     if transport::connect(&socket_path()).await.is_ok() {
-        return Ok(());
+        if !stale_for_key().await {
+            return Ok(());
+        }
+        // A daemon started without our KILAT_API_KEY sends no auth and every run would fail with 401.
+        let _ = call("POST", "/v1/shutdown", None).await;
+        for _ in 0..50 {
+            if transport::connect(&socket_path()).await.is_err() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
     }
     let dir = crate::state_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
