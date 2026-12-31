@@ -28,6 +28,18 @@ pub struct Stored {
     /// A key was saved in the keyring, so there is something to look up.
     pub key_stored: bool,
     pub acknowledged: bool,
+    /// Quirks of particular models by name, applied whenever that model runs.
+    pub profiles: std::collections::BTreeMap<String, Profile>,
+}
+
+/// How a model has to be talked to. Either flag on the request or in the profile turns the quirk on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Profile {
+    /// Answers with coordinates on a 1000x1000 grid (Qwen-VL).
+    pub relative_coords: bool,
+    /// No tool calling: the action comes back as JSON text.
+    pub no_tools: bool,
 }
 
 impl Stored {
