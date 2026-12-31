@@ -90,6 +90,7 @@ pub fn restore(w: &WebviewWindow) {
     if s.pinned && pin_works() {
         let _ = w.set_always_on_top(true);
     }
+    let _ = w.set_content_protected(crate::fence::EXCLUDED_BY_OS);
     w.app_handle().manage(Mutex::new(s));
     let win = w.clone();
     w.on_window_event(move |e| match e {

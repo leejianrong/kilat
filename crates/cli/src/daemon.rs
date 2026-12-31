@@ -27,7 +27,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::{oneshot, watch, Notify};
 use tokio_stream::wrappers::ReceiverStream;
+use tokio_stream::StreamExt;
 
+use crate::fence::Fence;
 use crate::settings::{self, Keys, Stored};
 
 pub const MAX_STEPS: u32 = 30;
@@ -127,10 +129,11 @@ pub struct Session {
     stop: Notify,
     pending: Mutex<Option<oneshot::Sender<bool>>>,
     pub meter: UsageMeter,
+    pub fence: Arc<Fence>,
 }
 
 impl Session {
-    fn new(id: String, task: String) -> Arc<Session> {
+    fn new(id: String, task: String, fence: Arc<Fence>) -> Arc<Session> {
         Arc::new(Session {
             id,
             task,
@@ -140,6 +143,7 @@ impl Session {
             stop: Notify::new(),
             pending: Mutex::new(None),
             meter: UsageMeter::default(),
+            fence,
         })
     }
 
@@ -218,6 +222,7 @@ struct App {
     active: Mutex<Option<Arc<Session>>>,
     sessions: Mutex<Vec<Arc<Session>>>,
     quit: Arc<Notify>,
+    fence: Arc<Fence>,
 }
 
 type Shared = Arc<App>;
@@ -231,10 +236,13 @@ pub fn router(launcher: impl Launch, env: Env) -> Router {
         active: Mutex::new(None),
         sessions: Mutex::new(Vec::new()),
         quit: env.quit,
+        fence: Arc::default(),
     });
     Router::new()
         .route("/v1/status", get(status))
         .route("/v1/shutdown", post(shutdown))
+        .route("/v1/fence", get(fence_events))
+        .route("/v1/fence/ack", post(fence_ack))
         .route("/v1/settings", get(get_settings).put(put_settings))
         .route("/v1/settings/acknowledge", post(acknowledge))
         .route("/v1/sessions", post(start))
@@ -355,7 +363,7 @@ async fn start(State(app): State<Shared>, Json(mut req): Json<RunRequest>) -> Re
             .map_or(0, |d| d.as_millis());
         let newest = all.iter().filter_map(|s| s.id.parse::<u128>().ok()).max();
         let id = next_id(newest, ms);
-        let s = Session::new(id.to_string(), req.task.clone());
+        let s = Session::new(id.to_string(), req.task.clone(), app.fence.clone());
         *active = Some(s.clone());
         all.push(s.clone());
         if all.len() > KEEP_SESSIONS {
@@ -479,6 +487,22 @@ async fn show(State(app): State<Shared>, UrlPath(id): UrlPath<String>) -> Respon
 }
 
 /// Server-sent events: every event of the session from the start, then live ones, ending after the final one.
+/// What the companion window hears: `capture` and `act` to step aside, `clear` to come back.
+async fn fence_events(State(app): State<Shared>) -> Response {
+    let rx = app.fence.listen();
+    let stream = tokio_stream::wrappers::BroadcastStream::new(rx)
+        .filter_map(|m| m.ok())
+        .map(|phase| Ok::<_, Infallible>(Sse::default().data(phase)));
+    axum::response::Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response()
+}
+
+async fn fence_ack(State(app): State<Shared>) -> StatusCode {
+    app.fence.ack.notify_waiters();
+    StatusCode::NO_CONTENT
+}
+
 async fn events(State(app): State<Shared>, UrlPath(id): UrlPath<String>) -> Response {
     let Some(s) = find(&app, &id) else {
         return error(StatusCode::NOT_FOUND, "no such session");

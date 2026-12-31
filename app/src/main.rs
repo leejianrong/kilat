@@ -4,6 +4,7 @@
 //! The desktop shell (ADR-0002): a window and a tray icon over the daemon's local API. It holds no agent logic. The page
 //! calls `api` for any endpoint, `image` for a step's screenshot and `watch` for the live event stream.
 
+mod fence;
 mod status;
 mod window;
 
@@ -30,7 +31,7 @@ fn socket_path() -> PathBuf {
 }
 
 /// Sends one HTTP/1.0 request and returns the status with a reader at the start of the body.
-async fn open(
+pub(crate) async fn open(
     method: &str,
     path: &str,
     body: Option<&str>,
@@ -210,6 +211,7 @@ fn main() {
             window::set_pin
         ])
         .setup(|app| {
+            fence::watch(app.handle().clone());
             window::restore(&app.get_webview_window("main").expect("main window"));
             let menu = Menu::with_items(
                 app,
