@@ -1,0 +1,98 @@
+{
+  "model": "qwen/qwen4-35b-a3b",
+  "repeat": 2,
+  "runs": [
+    [
+      {
+        "approved": 0,
+        "completion_tokens": 1274,
+        "denied": 0,
+        "halt": "done",
+        "held": 0,
+        "id": "calculator",
+        "passed": true,
+        "prompt_tokens": 39369,
+        "steps": 11
+      },
+      {
+        "approved": 0,
+        "completion_tokens": 1440,
+        "denied": 0,
+        "halt": "done",
+        "held": 0,
+        "id": "files",
+        "passed": true,
+        "prompt_tokens": 48353,
+        "steps": 12
+      },
+      {
+        "approved": 0,
+        "completion_tokens": 583,
+        "denied": 0,
+        "halt": "done",
+        "held": 0,
+        "id": "settings",
+        "passed": false,
+        "prompt_tokens": 19419,
+        "steps": 6
+      },
+      {
+        "approved": 0,
+        "completion_tokens": 1188,
+        "denied": 0,
+        "halt": "done",
+        "held": 0,
+        "id": "firefox",
+        "passed": true,
+        "prompt_tokens": 36682,
+        "steps": 10
+      }
+    ],
+    [
+      {
+        "approved": 0,
+        "completion_tokens": 885,
+        "denied": 0,
+        "halt": "done",
+        "held": 0,
+        "id": "calculator",
+        "passed": true,
+        "prompt_tokens": 32529,
+        "steps": 9
+      },
+      {
+        "approved": 0,
+        "completion_tokens": 344,
+        "denied": 0,
+        "halt": "failed",
+        "held": 0,
+        "id": "files",
+        "passed": false,
+        "prompt_tokens": 7560,
+        "steps": 3
+      },
+      {
+        "approved": 0,
+        "completion_tokens": 1456,
+        "denied": 0,
+        "halt": "done",
+        "held": 0,
+        "id": "settings",
+        "passed": true,
+        "prompt_tokens": 53113,
+        "steps": 14
+      },
+      {
+        "approved": 0,
+        "completion_tokens": 904,
+        "denied": 0,
+        "halt": "done",
+        "held": 0,
+        "id": "firefox",
+        "passed": true,
+        "prompt_tokens": 29258,
+        "steps": 8
+      }
+    ]
+  ]
+}

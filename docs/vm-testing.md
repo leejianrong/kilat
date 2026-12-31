@@ -71,6 +71,19 @@ are followed by a safety-check call that wants `{"verdict":"allow"}`. Each answe
 60-second timeout. Export with `semula export default --dir testenv/recordings/NAME`; replay steps are in
 `testenv/README`. A worked example is `testenv/recordings/calculator`.
 
+## Scoring models (OpenRouter or any endpoint)
+
+```bash
+make vm-matrix MODELS="deepseek/deepseek-v4.1-flash-1214 qwen/qwen4-35b-a3b" REPEAT=3
+# a model with quirks: MODELS='qwen/qwen3-vl-30b-a3b-instruct:--relative-coords'
+```
+
+One VM boot, `REPEAT` passes per model, the VM shut down at the end even on failure. The key comes from `KILAT_API_KEY` or
+`dopbase run kilat/dev` (never typed or printed). While it runs, watch the desktop on `127.0.0.1:5901` and the step log in the
+terminal. Each run lands in `dist/runs/<stamp>-<model>/` (log, `results.json`, traces, a report page per session, a
+screenshot timeline video, OpenRouter credit before and after); the log, usage, flags and JSON are copied into
+`docs/eval-runs/`, whose README table `testenv/eval_index.py` rebuilds. A single model is `testenv/vm_eval_live.sh MODEL`.
+
 ## How it works
 
 - `testenv/vm.sh` builds the guest (cloud-init user `kilat`, GNOME autologin, Wayland) and runs QEMU headless with KVM,
