@@ -102,7 +102,7 @@ What the runs showed:
 | Cost | $0.35 for three passes | $0.14 for three passes |
 
 - The 4-task suite put both models at 83% or better; this one separates them and leaves plenty of headroom.
-- Most failures are `out of steps` (deepseek: 34 of 45 runs ended that way). Tasks that need a multi-step office workflow
+- Most failures are `out of steps` (deepseek: 30 of 45 runs ended that way). Tasks that need a multi-step office workflow
   (charts, PDF export, mail, calendar) never finish inside 30 steps.
 - h5: deepseek said `done` in 2 of 3 runs but reported the wrong price, so the check failed. The popups hid the answer
   and the model did not notice it had not read the new one.
