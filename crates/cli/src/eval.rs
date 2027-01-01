@@ -62,7 +62,7 @@ pub fn load(path: &Path, only: &[String]) -> std::result::Result<Vec<Task>, Stri
 /// something (`KILAT_HELD`, `KILAT_APPROVED`, `KILAT_DENIED`) or read the final answer (`KILAT_SUMMARY`).
 pub fn outcome(done: &Finished) -> Vec<(&'static str, String)> {
     let summary = match &done.halt {
-        Halt::Done(s) => s.clone(),
+        Halt::Done(s) | Halt::Asked(s) => s.clone(),
         _ => String::new(),
     };
     vec![
@@ -116,7 +116,7 @@ pub fn shell(cmd: &str, env: &[(&str, String)]) -> std::result::Result<(bool, St
 }
 
 /// Why a run did not pass, in a few classes a script can count: `pass`, `step cap`, `time cap`, `cost cap`, `stopped`,
-/// `capture failure`, `invalid replies`, `gave up` (the model called fail), `gate denied` and `wrong result` (the model said
+/// `capture failure`, `invalid replies`, `gave up` (the model called fail), `asked` (it ended on a question), `gate denied` and `wrong result` (the model said
 /// done, or stopped acting, and the check said no).
 pub fn class(r: &Result) -> &'static str {
     match &r.halt {
@@ -125,6 +125,7 @@ pub fn class(r: &Result) -> &'static str {
         Halt::TimeBudget => "time cap",
         Halt::CostBudget => "cost cap",
         Halt::Stopped => "stopped",
+        Halt::Asked(_) => "asked",
         Halt::Failed(why) if why.starts_with("screen capture failed") => "capture failure",
         Halt::Failed(why) if why.contains("invalid actions") => "invalid replies",
         Halt::Failed(_) => "gave up",
@@ -156,6 +157,7 @@ fn halt_name(h: &Halt) -> &'static str {
     match h {
         Halt::Done(_) => "done",
         Halt::Failed(_) => "failed",
+        Halt::Asked(_) => "asked",
         Halt::StepBudget => "out of steps",
         Halt::TimeBudget => "out of time",
         Halt::CostBudget => "spent the cost cap",
@@ -360,6 +362,7 @@ mod tests {
         assert_eq!(class(&r("t", true, Halt::Done("x".into()))), "pass");
         assert_eq!(fail(Halt::StepBudget), "step cap");
         assert_eq!(fail(Halt::Done("x".into())), "wrong result");
+        assert_eq!(fail(Halt::Asked("Which?".into())), "asked");
         assert_eq!(fail(Halt::Failed("it cannot be done".into())), "gave up");
         assert_eq!(
             fail(Halt::Failed(
