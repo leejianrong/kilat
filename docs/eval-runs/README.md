@@ -30,12 +30,14 @@ Flags `none` are the first two passes, before KIL-69 and KIL-70: gate prompts we
 
 ## Hard suite (KIL-87)
 
+Scores rescored after the h5 check fix (see eval-results.md).
+
 `testenv/suite-hard.json`, 30 steps per task, 15 tasks per pass in the order h1 h2 h3 h4 h5 x1 x2 x3 x5 x6 x8 h6 h7 x4 x7.
 
 | Date | Time | Model | Flags | Passed | Tokens in / out | Cost | Note |
 |---|---|---|---|---|---|---|---|
-| 2027-01-01 | 10:27 | `qwen/qwen4-35b-a3b` | --approve-low-risk | 4/30 | | $0.097 | 3 passes in one VM session; pass 3 lost its screen capture after h1 and is excluded |
-| 2027-01-01 | 11:24 | `deepseek/deepseek-v4.1-flash-1214` | --approve-low-risk | 5/15 | | $0.112 | |
+| 2027-01-01 | 10:27 | `qwen/qwen4-35b-a3b` | --approve-low-risk | 6/30 | | $0.097 | 3 passes in one VM session; pass 3 lost its screen capture after h1 and is excluded |
+| 2027-01-01 | 11:24 | `deepseek/deepseek-v4.1-flash-1214` | --approve-low-risk | 6/15 | | $0.112 | |
 | 2027-01-01 | 11:51 | `deepseek/deepseek-v4.1-flash-1214` | --approve-low-risk | 4/15 | | $0.118 | |
-| 2027-01-01 | 12:20 | `deepseek/deepseek-v4.1-flash-1214` | --approve-low-risk | 4/15 | | $0.120 | |
+| 2027-01-01 | 12:20 | `deepseek/deepseek-v4.1-flash-1214` | --approve-low-risk | 5/15 | | $0.120 | |
 | 2027-01-01 | 12:47 | `qwen/qwen4-35b-a3b` | --approve-low-risk | 2/15 | | $0.046 | replaces the lost pass 3 |
