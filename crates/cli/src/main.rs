@@ -277,10 +277,30 @@ async fn run_task<C: Computer, F: Confirmer>(
     Ok(outcome)
 }
 
-/// Terminal observer: one line per step on stderr.
+thread_local! {
+    /// When the current step's screenshot was taken, and what the model's reply for it cost.
+    static STEP: std::cell::RefCell<(Option<std::time::Instant>, String)> = const { std::cell::RefCell::new((None, String::new())) };
+}
+
+/// Terminal observer: one line per step on stderr, ending in the seconds since the screenshot and the tokens the reply cost.
 pub(crate) fn print_event(e: &Event) {
-    if !matches!(e, Event::Captured { .. } | Event::Decided { .. }) {
-        eprintln!("{}", describe(e));
+    match e {
+        Event::Captured { .. } => {
+            STEP.with_borrow_mut(|s| *s = (Some(std::time::Instant::now()), String::new()))
+        }
+        Event::Decided {
+            prompt_tokens,
+            completion_tokens,
+            ..
+        } => {
+            STEP.with_borrow_mut(|s| s.1 = format!("{prompt_tokens} in / {completion_tokens} out"))
+        }
+        Event::Acted { .. } => {
+            let (began, tokens) = STEP.with_borrow(Clone::clone);
+            let took = began.map_or(0.0, |t| t.elapsed().as_secs_f32());
+            eprintln!("{}  [{took:.1}s, {tokens}]", describe(e));
+        }
+        _ => eprintln!("{}", describe(e)),
     }
 }
 
