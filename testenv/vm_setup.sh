@@ -8,6 +8,13 @@ pkill -f '^/snap/firefox/'; sleep 1; FFPREFS=$(echo ~/snap/firefox/common/.mozil
 printf 'user_pref("toolkit.startup.max_resumed_crashes", -1);\nuser_pref("browser.sessionstore.resume_from_crash", false);\nuser_pref("browser.shell.checkDefaultBrowser", false);\n' >"$(dirname "$FFPREFS")/user.js"
 mkdir -p ~/Documents; rm -rf ~/Documents/reports ~/Documents/sales.* ~/Documents/*.{pdf,csv,ods,xlsx,tmp,txt,odt,docx} /tmp/chk
 gsettings set org.gnome.desktop.interface color-scheme default
+# a fresh LibreOffice profile with no tip of the day, first-run wizard or autosave, so the killed soffice above leaves no crash-recovery dialog
+P=~/.config/libreoffice/4/user; rm -rf ~/.config/libreoffice; mkdir -p $P
+X() { echo "<item oor:path=\"$1\"><prop oor:name=\"$2\" oor:op=\"fuse\"><value>$3</value></prop></item>"; }
+{ echo '<?xml version="1.0" encoding="UTF-8"?><oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
+  X /org.openoffice.Office.Common/Misc ShowTipOfTheDay false; X /org.openoffice.Office.Common/Misc FirstRun false
+  X /org.openoffice.Office.Recovery/AutoSave Enabled false; X /org.openoffice.Office.Recovery/AutoSave UserAutoSaveEnabled false
+  X /org.openoffice.Office.Common/Save/Document WarnAlienFormat false; echo '</oor:items>'; } > $P/registrymodifications.xcu
 : >/tmp/http.log; : >/tmp/pages.log; : >/tmp/forms.log
 open() { setsid -f "$@" >>"${LOG:-/dev/null}" 2>&1 </dev/null; }
 case "$1" in
