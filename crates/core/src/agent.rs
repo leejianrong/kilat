@@ -21,6 +21,8 @@ use crate::provider::{Message, Part, Price, Provider, ProviderError, Role, Usage
 const MAX_INVALID: u32 = 2;
 /// Screenshots kept in the history sent to the model; older turns keep their text only.
 const FRAMES_KEPT: usize = 3;
+/// How long the debrief answer may take.
+const DEBRIEF_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// Side of the grid a model with relative coordinates answers on.
 const RELATIVE_GRID: u32 = 1000;
@@ -38,6 +40,8 @@ pub struct Budget {
     /// Stop once the model calls have cost this many dollars at `price`. Only checked when both are set.
     pub max_cost: Option<f64>,
     pub price: Option<Price>,
+    /// After the run ends, ask the model what was unclear or missing (recorded as [`Event::Debrief`]).
+    pub debrief: bool,
 }
 
 /// What a running task shares with the outside: messages from the person going in, the usage total coming out.
@@ -120,6 +124,11 @@ pub enum Event {
     Verified {
         step: u32,
         verdict: String,
+    },
+    /// The model's own account of the run, asked for after it ended.
+    Debrief {
+        step: u32,
+        text: String,
     },
     /// The reply was unusable; the message goes back to the model.
     Invalid {
@@ -223,6 +232,90 @@ pub async fn run<C: Computer, P: Provider, F: Confirmer>(
 /// that step's screenshot, so a correction lands on the next request instead of waiting for the task to end.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_steered<C: Computer, P: Provider, F: Confirmer>(
+    computer: &mut C,
+    provider: &P,
+    confirmer: &F,
+    stop: &Notify,
+    live: &Live,
+    task: &str,
+    budget: Budget,
+    mut observe: impl FnMut(&Event),
+) -> Outcome {
+    if !budget.debrief {
+        return steer_loop(
+            computer, provider, confirmer, stop, live, task, budget, observe,
+        )
+        .await;
+    }
+    // Hold back the final event until the model has been asked how it went, so a reader of the events sees it first.
+    let (mut halted, mut actions, mut last_frame) = (None, Vec::new(), None);
+    let out = steer_loop(
+        computer,
+        provider,
+        confirmer,
+        stop,
+        live,
+        task,
+        budget,
+        |e| {
+            match e {
+                Event::Halted { .. } => return halted = Some(e.clone()),
+                Event::Acted { step, proposal } => actions.push(format!(
+                    "{step}. {} {}",
+                    proposal.intent,
+                    serde_json::to_string(&proposal.action).unwrap_or_default()
+                )),
+                Event::Captured { jpeg, .. } => last_frame = Some(jpeg.clone()),
+                _ => {}
+            }
+            observe(e);
+        },
+    )
+    .await;
+    if out.halt != Halt::Stopped {
+        let ask = debrief_messages(task, &out.halt, &actions, last_frame);
+        if let Ok(Ok(text)) = tokio::time::timeout(DEBRIEF_TIMEOUT, provider.debrief(&ask)).await {
+            observe(&Event::Debrief {
+                step: out.steps,
+                text,
+            });
+        }
+    }
+    observe(&halted.expect("a run always ends with a Halted event"));
+    out
+}
+
+fn debrief_messages(
+    task: &str,
+    halt: &Halt,
+    actions: &[String],
+    last_frame: Option<Vec<u8>>,
+) -> Vec<Message> {
+    let ended = match halt {
+        Halt::Done(s) => format!("you said the task was done: {s}"),
+        Halt::Failed(why) => format!("you stopped: {why}"),
+        Halt::StepBudget => "you ran out of steps".to_owned(),
+        Halt::TimeBudget => "you ran out of time".to_owned(),
+        Halt::CostBudget => "you hit the cost limit".to_owned(),
+        Halt::Stopped => "you were stopped".to_owned(),
+    };
+    let mut parts = vec![Part::Text(format!(
+        "The task was: {task}\nYour run ended: {ended}.\nYour actions:\n{}\n\nThe last screenshot is attached. Answer briefly:\n\
+1. Do you think the task is complete? What makes you sure?\n\
+2. What was unclear or confusing (the task, the screen, the tools you were given)?\n\
+3. What information or ability did you want and not have?\n\
+4. What, if anything, made you slow or repeat yourself?",
+        actions.join("\n")
+    ))];
+    parts.extend(last_frame.map(Part::Image));
+    vec![Message {
+        role: Role::User,
+        parts,
+    }]
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
     computer: &mut C,
     provider: &P,
     confirmer: &F,
@@ -615,6 +708,15 @@ mod tests {
                 proposal,
             })
         }
+        async fn debrief(&self, messages: &[Message]) -> Result<String, ProviderError> {
+            let asked = messages[0].parts.iter().any(|p| {
+                matches!(p, Part::Text(t) if t.contains("1. because"))
+                    && matches!(messages[0].parts.last(), Some(Part::Image(_)))
+            });
+            Ok(format!(
+                "it was fine (asked with actions and a frame: {asked})"
+            ))
+        }
         async fn verify(&self, messages: &[Message]) -> Result<Verdict, ProviderError> {
             self.verified.borrow_mut().push(messages.to_vec());
             self.verdicts
@@ -685,6 +787,7 @@ mod tests {
             relative_coords: false,
             max_cost: None,
             price: None,
+            debrief: false,
         }
     }
 
@@ -754,6 +857,25 @@ mod tests {
             [1, 2, 3],
             "step 3 is the screen after the last action"
         );
+    }
+
+    #[tokio::test]
+    async fn a_debrief_is_asked_after_the_run_and_lands_before_the_halt() {
+        let p = Scripted::new(vec![Ok(click(50, 25)), Ok(done())]);
+        let b = Budget {
+            debrief: true,
+            ..budget()
+        };
+        let (out, _, events) = go_with(&p, &person(true), b).await;
+        assert_eq!(out.halt, Halt::Done("finished".into()));
+        let n = events.len();
+        assert!(matches!(
+            &events[n - 2],
+            Event::Debrief { text, .. } if text.contains("actions and a frame: true")
+        ));
+        assert!(matches!(events[n - 1], Event::Halted { .. }));
+        let (_, _, quiet) = go(&Scripted::new(vec![Ok(done())]), budget()).await;
+        assert!(!quiet.iter().any(|e| matches!(e, Event::Debrief { .. })));
     }
 
     #[tokio::test]

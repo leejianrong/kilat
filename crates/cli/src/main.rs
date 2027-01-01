@@ -105,6 +105,9 @@ enum Command {
         /// Run only the tasks whose id starts with one of these (comma separated), e.g. `--only h5,x4`.
         #[arg(long, value_delimiter = ',')]
         only: Vec<String>,
+        /// After each task, ask the model what was unclear or missing; the answer goes into the JSON and the trace.
+        #[arg(long)]
+        debrief: bool,
         #[command(flatten)]
         model: ModelArgs,
     },
@@ -173,6 +176,7 @@ impl ModelArgs {
             relative_coords: self.relative_coords,
             max_cost: None,
             price: None,
+            debrief: false,
             limits: self.limits.clone(),
             api_key: None,
         }
@@ -218,6 +222,7 @@ fn describe(e: &Event) -> String {
             ..
         } => format!("{step:>2}. replied ({prompt_tokens} in / {completion_tokens} out)"),
         Event::Verified { step, verdict } => format!("{step:>2}. safety check: {verdict}"),
+        Event::Debrief { step, text } => format!("{step:>2}. debrief: {text}"),
         Event::Halted { step, halt } => match halt {
             Halt::Stopped => format!("{step:>2}. stopped"),
             Halt::StepBudget => format!("{step:>2}. out of steps"),
@@ -315,6 +320,7 @@ async fn run(task: String, args: ModelArgs) -> Result<i32, String> {
     Ok(halt.exit_code())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn eval(
     suite: PathBuf,
     target: f64,
@@ -322,6 +328,7 @@ async fn eval(
     repeat: u32,
     json: Option<PathBuf>,
     only: Vec<String>,
+    debrief: bool,
     args: ModelArgs,
 ) -> Result<i32, String> {
     let tasks = eval::load(&suite, &only)?;
@@ -342,7 +349,9 @@ async fn eval(
                 (false, true) => client::Approve::LowRisk,
                 (false, false) => client::Approve::Ask,
             };
-            let done = client::run_session(&args.request(&t.task), &stop, approve).await?;
+            let mut req = args.request(&t.task);
+            req.debrief = debrief;
+            let done = client::run_session(&req, &stop, approve).await?;
             if done.halt == Halt::Stopped {
                 eprintln!("stopped: the remaining tasks were not run");
                 return Ok(done.halt.exit_code());
@@ -358,6 +367,7 @@ async fn eval(
                 steps: done.steps,
                 usage: done.usage,
                 holds: done.holds,
+                debrief: done.debrief,
             });
         }
         print!("{}", eval::table(model, &results));
@@ -661,10 +671,21 @@ async fn real_main() -> ExitCode {
             repeat,
             json,
             only,
+            debrief,
             model,
         } => finish(
             "eval",
-            eval(suite, target, approve_low_risk, repeat, json, only, model).await,
+            eval(
+                suite,
+                target,
+                approve_low_risk,
+                repeat,
+                json,
+                only,
+                debrief,
+                model,
+            )
+            .await,
         ),
     }
 }

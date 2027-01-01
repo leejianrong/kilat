@@ -36,6 +36,8 @@ pub struct Result {
     pub steps: u32,
     pub usage: Usage,
     pub holds: Holds,
+    /// The model's own account, when `--debrief` asked for one.
+    pub debrief: Option<String>,
 }
 
 /// The suite's tasks; with `only` set, just those whose id starts with one of the prefixes (debug a few, skip the rest).
@@ -182,7 +184,7 @@ pub fn json(model: &str, runs: &[Vec<Result>]) -> serde_json::Value {
                         "id": r.id, "passed": r.passed, "halt": halt_name(&r.halt), "steps": r.steps,
                         "prompt_tokens": r.usage.prompt_tokens, "completion_tokens": r.usage.completion_tokens,
                         "held": r.holds.held, "approved": r.holds.approved, "denied": r.holds.denied,
-                        "class": class(r), "check": r.note, "seconds": r.seconds,
+                        "class": class(r), "check": r.note, "seconds": r.seconds, "debrief": r.debrief,
                     })
                 })
                 .collect::<Vec<_>>()
@@ -254,6 +256,7 @@ mod tests {
                 unreported: 0,
             },
             holds: Holds::default(),
+            debrief: None,
         }
     }
 
@@ -316,6 +319,7 @@ mod tests {
                 approved: 2,
                 denied: 0,
             },
+            debrief: None,
         };
         let env = outcome(&done);
         let check = r#"test "$KILAT_SUMMARY" = "Which one?" && test "$KILAT_HELD" = 2 && test "$KILAT_HALT" = done"#;
