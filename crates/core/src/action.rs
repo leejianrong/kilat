@@ -55,6 +55,10 @@ pub enum Action {
     Fail {
         reason: String,
     },
+    /// Ends the run with a question for the person, for a task that leaves a choice the model cannot settle.
+    Ask {
+        question: String,
+    },
 }
 
 /// What the model says an action could do. Declared by the model, so it is checked by [`crate::policy`], not trusted.
@@ -86,6 +90,7 @@ pub enum Step {
     Wait(Duration),
     Done(String),
     Fail(String),
+    Ask(String),
 }
 
 /// The message goes back to the model so it can correct itself.
@@ -156,6 +161,7 @@ impl Action {
             Action::Wait { ms } => Step::Wait(Duration::from_millis(u64::from(*ms))),
             Action::Done { summary } => Step::Done(summary.clone()),
             Action::Fail { reason } => Step::Fail(reason.clone()),
+            Action::Ask { question } => Step::Ask(question.clone()),
         })
     }
 }
@@ -279,6 +285,12 @@ mod tests {
                 .resolve(&scale())
                 .unwrap(),
             Step::Fail("no".into())
+        );
+        assert_eq!(
+            parse(r#"{"action":"ask","question":"Which one?"}"#)
+                .resolve(&scale())
+                .unwrap(),
+            Step::Ask("Which one?".into())
         );
         assert_eq!(
             parse(r#"{"action":"wait","ms":500}"#)

@@ -17,7 +17,10 @@ pub enum Gate {
 }
 
 pub fn gate(p: &Proposal) -> Gate {
-    if matches!(p.action, Action::Done { .. } | Action::Fail { .. }) {
+    if matches!(
+        p.action,
+        Action::Done { .. } | Action::Fail { .. } | Action::Ask { .. }
+    ) {
         return Gate::Allow;
     }
     match p.risk {

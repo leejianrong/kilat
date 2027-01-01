@@ -202,6 +202,7 @@ fn describe(e: &Event) -> String {
         Event::Acted { step, proposal } => match &proposal.action {
             Action::Done { summary } => format!("{step:>2}. done: {summary}"),
             Action::Fail { reason } => format!("{step:>2}. gave up: {reason}"),
+            Action::Ask { question } => format!("{step:>2}. asks: {question}"),
             a => format!(
                 "{step:>2}. {} {}",
                 proposal.intent,
@@ -229,6 +230,7 @@ fn describe(e: &Event) -> String {
             Halt::TimeBudget => format!("{step:>2}. out of time"),
             Halt::CostBudget => format!("{step:>2}. spent the cost cap"),
             Halt::Failed(why) => format!("{step:>2}. failed: {why}"),
+            Halt::Asked(_) => format!("{step:>2}. waiting for an answer"),
             Halt::Done(_) => format!("{step:>2}. finished"),
         },
     }
@@ -314,7 +316,7 @@ async fn run(task: String, args: ModelArgs) -> Result<i32, String> {
     let halt = client::run_session(&args.request(&task), &stop, client::Approve::Ask)
         .await?
         .halt;
-    if let Halt::Done(summary) = &halt {
+    if let Halt::Done(summary) | Halt::Asked(summary) = &halt {
         println!("{summary}");
     }
     Ok(halt.exit_code())

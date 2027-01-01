@@ -45,6 +45,7 @@ function describe(a) {
     case "wait": return `wait ${a.ms} ms`;
     case "done": return `done: ${a.summary}`;
     case "fail": return `gave up: ${a.reason}`;
+    case "ask": return `asks: ${a.question}`;
     default: return JSON.stringify(a);
   }
 }
@@ -93,8 +94,8 @@ function onEvent(e) {
     case "invalid": note(e.step, `The model's reply was unusable: ${e.problem}`, "muted"); break;
     case "halted": {
       const h = e.halt.halt;
-      const text = { done: "Finished", failed: "The model gave up", stopped: "Stopped", step_budget: "Out of steps", time_budget: "Out of time", cost_budget: "Hit the cost cap" }[h] || h;
-      note(e.step, text, `halt-${h}`);
+      const text = { done: "Finished", failed: "The model gave up", stopped: "Stopped", asked: "Waiting for your answer", step_budget: "Out of steps", time_budget: "Out of time", cost_budget: "Hit the cost cap" }[h] || h;
+      note(e.step, h === "asked" ? `${text}: ${e.halt.detail}` : text, `halt-${h}`);
       setState(text);
       setRunning(false);
       session = null;

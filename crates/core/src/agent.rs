@@ -56,6 +56,8 @@ pub struct Live {
 pub enum Halt {
     Done(String),
     Failed(String),
+    /// The model needs an answer from the person before it can go on.
+    Asked(String),
     StepBudget,
     TimeBudget,
     /// The model calls have cost what the person allowed for this task.
@@ -65,12 +67,13 @@ pub enum Halt {
 }
 
 impl Halt {
-    /// Process exit code: 0 done, 1 failed, 2 stopped by the user, 3 out of budget.
+    /// Process exit code: 0 done, 1 failed, 2 stopped by the user, 3 out of budget, 4 waiting for an answer.
     pub fn exit_code(&self) -> i32 {
         match self {
             Halt::Done(_) => 0,
             Halt::Failed(_) => 1,
             Halt::Stopped => 2,
+            Halt::Asked(_) => 4,
             Halt::StepBudget | Halt::TimeBudget | Halt::CostBudget => 3,
         }
     }
@@ -294,6 +297,7 @@ fn debrief_messages(
     let ended = match halt {
         Halt::Done(s) => format!("you said the task was done: {s}"),
         Halt::Failed(why) => format!("you stopped: {why}"),
+        Halt::Asked(q) => format!("you asked the person: {q}"),
         Halt::StepBudget => "you ran out of steps".to_owned(),
         Halt::TimeBudget => "you ran out of time".to_owned(),
         Halt::CostBudget => "you hit the cost limit".to_owned(),
@@ -523,6 +527,10 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                         return finish(step, Halt::Done(summary), &mut observe);
                     }
                     Step::Fail(reason) => return finish(step, Halt::Failed(reason), &mut observe),
+                    Step::Ask(question) => {
+                        last_look(computer, step, &mut observe).await;
+                        return finish(step, Halt::Asked(question), &mut observe);
+                    }
                     Step::Wait(d) => {
                         if or_stop(stop, tokio::time::sleep(d)).await.is_none() {
                             return finish(step, Halt::Stopped, &mut observe);
@@ -1258,6 +1266,24 @@ mod tests {
             let (_, computer, _) = go_with(&p, &person(false), budget()).await;
             assert!(computer.performed.is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn asking_ends_the_run_with_the_question_and_is_never_held_back() {
+        let p = Scripted::new(vec![Ok(prop(
+            Risk::Sending,
+            Action::Ask {
+                question: "Which invoice?".into(),
+            },
+        ))]);
+        let who = person(false);
+        let (out, _, events) = go_with(&p, &who, budget()).await;
+        assert_eq!(out.halt, Halt::Asked("Which invoice?".into()));
+        assert_eq!(out.halt.exit_code(), 4);
+        assert!(who.asked.borrow().is_empty());
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, Event::Captured { step: 2, .. })));
     }
 
     #[tokio::test]
