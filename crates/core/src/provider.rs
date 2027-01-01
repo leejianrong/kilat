@@ -15,7 +15,7 @@ use crate::action::Proposal;
 const RETRIES: u32 = 2;
 const BACKOFF: Duration = Duration::from_millis(500);
 
-const SYSTEM_PROMPT: &str = "You control a computer by looking at screenshots. Each turn you get the latest screenshot; \
+pub const SYSTEM_PROMPT: &str = "You control a computer by looking at screenshots. Each turn you get the latest screenshot; \
 reply with exactly one action as a JSON object. Every action also needs \"intent\" (one short sentence on why) and \
 \"risk\": none (only looks or navigates), low (changes something easy to undo, such as typing text), destructive (deletes or \
 overwrites), sending (sends data out: a message, form or post) or spending (costs money). Be honest: a person is asked \

@@ -17,6 +17,7 @@ MODEL=${1:?usage: vm_eval_live.sh MODEL [BASE_URL]}
 REPEAT=${REPEAT:-1} # suite passes in this run (testenv/vm_matrix.sh sets it)
 MAX_STEPS=${MAX_STEPS:-15} # per-task step cap; the hard suite needs more
 URL=${2:-https://openrouter.ai/api/v1}
+make -C .. build >/dev/null || exit 1 # the guest gets target/debug/kilat: a stale build hides what you just changed
 OUT=$(cd .. && pwd)/dist/runs/$(date +%Y%m%d-%H%M%S)-${MODEL//\//_}
 mkdir -p "$OUT/shots" "$OUT/sessions"
 V=./vm.sh
