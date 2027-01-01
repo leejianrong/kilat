@@ -101,7 +101,7 @@ pub enum ActionError {
     #[error("text must be 1 to {MAX_TYPE_CHARS} characters")]
     BadText,
     #[error(
-        "unknown key or combo '{0}'; use names like Enter, Tab, Escape, F5 or combos like ctrl+l"
+        "unknown key or combo '{0}'; use names like Enter, Tab, Escape, Space, arrows, Home, End, PageUp, PageDown, F1-F12, super, or combos like ctrl+l"
     )]
     BadKeys(String),
     #[error("scroll steps must be between -{MAX_SCROLL_STEPS} and {MAX_SCROLL_STEPS} and not 0")]

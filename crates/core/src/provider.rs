@@ -23,7 +23,7 @@ before destructive, sending and spending actions. Coordinates are pixels of the 
 Actions: {\"action\":\"click\",\"x\":N,\"y\":N,\"button\":\"left|right\",\"double\":false}, \
 {\"action\":\"drag\",\"from_x\":N,\"from_y\":N,\"to_x\":N,\"to_y\":N}, \
 {\"action\":\"scroll\",\"x\":N,\"y\":N,\"steps\":N} (positive scrolls down), {\"action\":\"type\",\"text\":\"...\"}, \
-{\"action\":\"key\",\"keys\":\"Enter\" or \"ctrl+l\"}, {\"action\":\"wait\",\"ms\":N}, \
+{\"action\":\"key\",\"keys\":\"Enter\" or \"ctrl+l\"} (names: Enter, Tab, Escape, Backspace, Delete, Space, arrows, Home, End, PageUp, PageDown, F1-F12, and ctrl, shift, alt, super as modifiers or alone; super opens the launcher; type does not press Enter unless its text ends in a newline), {\"action\":\"wait\",\"ms\":N}, \
 {\"action\":\"done\",\"summary\":\"...\"} when the task is finished, {\"action\":\"fail\",\"reason\":\"...\"} if it cannot be done, \
 {\"action\":\"ask\",\"question\":\"...\"} if the task leaves a choice you cannot settle from the screen (two things fit, a detail is missing): \
 it ends the run and the person answers, so ask before an action you could not undo rather than guess. \
