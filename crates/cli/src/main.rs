@@ -316,6 +316,7 @@ async fn eval(
         for t in &tasks {
             eprintln!("== {}", t.id);
             eval::shell(t.setup.as_deref().unwrap_or("exit 0"), &[])?;
+            let began = std::time::Instant::now();
             let approve = match (t.approve, approve_low_risk) {
                 (true, _) => client::Approve::All,
                 (false, true) => client::Approve::LowRisk,
@@ -327,10 +328,12 @@ async fn eval(
                 return Ok(done.halt.exit_code());
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
-            let passed = eval::shell(&t.check, &eval::outcome(&done))?;
+            let (passed, note) = eval::shell(&t.check, &eval::outcome(&done))?;
             results.push(eval::Result {
                 id: t.id.clone(),
                 passed,
+                note,
+                seconds: began.elapsed().as_secs(),
                 halt: done.halt,
                 steps: done.steps,
                 usage: done.usage,

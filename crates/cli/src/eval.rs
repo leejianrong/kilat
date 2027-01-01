@@ -28,6 +28,10 @@ pub struct Task {
 pub struct Result {
     pub id: String,
     pub passed: bool,
+    /// What the check printed (why it said no), trimmed.
+    pub note: String,
+    /// Wall-clock seconds for the agent run and the check.
+    pub seconds: u64,
     pub halt: Halt,
     pub steps: u32,
     pub usage: Usage,
@@ -68,8 +72,9 @@ pub fn outcome(done: &Finished) -> Vec<(&'static str, String)> {
     ]
 }
 
-/// Runs a shell command (`sh -c`, or PowerShell on Windows) with extra environment and reports whether it exited 0.
-pub fn shell(cmd: &str, env: &[(&str, String)]) -> std::result::Result<bool, String> {
+/// Runs a shell command (`sh -c`, or PowerShell on Windows) with extra environment. Returns whether it exited 0 and what it
+/// printed; the output is also echoed to stderr so the run's log keeps it.
+pub fn shell(cmd: &str, env: &[(&str, String)]) -> std::result::Result<(bool, String), String> {
     #[cfg(windows)]
     let mut c = {
         use std::os::windows::process::CommandExt;
@@ -91,11 +96,39 @@ pub fn shell(cmd: &str, env: &[(&str, String)]) -> std::result::Result<bool, Str
         c.arg("-c");
         c
     };
-    c.arg(cmd)
+    let out = c
+        .arg(cmd)
         .envs(env.iter().map(|(k, v)| (*k, v)))
-        .status()
-        .map(|s| s.success())
-        .map_err(|e| format!("could not run `{cmd}`: {e}"))
+        .output()
+        .map_err(|e| format!("could not run `{cmd}`: {e}"))?;
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    eprint!("{said}");
+    Ok((
+        out.status.success(),
+        said.trim().chars().take(400).collect(),
+    ))
+}
+
+/// Why a run did not pass, in a few classes a script can count: `pass`, `step cap`, `time cap`, `cost cap`, `stopped`,
+/// `capture failure`, `invalid replies`, `gave up` (the model called fail), `gate denied` and `wrong result` (the model said
+/// done, or stopped acting, and the check said no).
+pub fn class(r: &Result) -> &'static str {
+    match &r.halt {
+        _ if r.passed => "pass",
+        Halt::StepBudget => "step cap",
+        Halt::TimeBudget => "time cap",
+        Halt::CostBudget => "cost cap",
+        Halt::Stopped => "stopped",
+        Halt::Failed(why) if why.starts_with("screen capture failed") => "capture failure",
+        Halt::Failed(why) if why.contains("invalid actions") => "invalid replies",
+        Halt::Failed(_) => "gave up",
+        Halt::Done(_) if r.holds.denied > 0 => "gate denied",
+        Halt::Done(_) => "wrong result",
+    }
 }
 
 pub fn pass_rate(results: &[Result]) -> f64 {
@@ -149,6 +182,7 @@ pub fn json(model: &str, runs: &[Vec<Result>]) -> serde_json::Value {
                         "id": r.id, "passed": r.passed, "halt": halt_name(&r.halt), "steps": r.steps,
                         "prompt_tokens": r.usage.prompt_tokens, "completion_tokens": r.usage.completion_tokens,
                         "held": r.holds.held, "approved": r.holds.approved, "denied": r.holds.denied,
+                        "class": class(r), "check": r.note, "seconds": r.seconds,
                     })
                 })
                 .collect::<Vec<_>>()
@@ -209,6 +243,8 @@ mod tests {
         Result {
             id: id.into(),
             passed,
+            note: "no file".into(),
+            seconds: 42,
             halt,
             steps: 4,
             usage: Usage {
@@ -283,9 +319,9 @@ mod tests {
         };
         let env = outcome(&done);
         let check = r#"test "$KILAT_SUMMARY" = "Which one?" && test "$KILAT_HELD" = 2 && test "$KILAT_HALT" = done"#;
-        assert!(shell(check, &env).unwrap());
+        assert!(shell(check, &env).unwrap().0);
         assert!(
-            !shell(check, &[]).unwrap(),
+            !shell(check, &[]).unwrap().0,
             "without the outcome the check must fail"
         );
         let t: Task =
@@ -312,6 +348,40 @@ mod tests {
             unreported: 1
         })
         .ends_with("(1 of 2 replies reported no usage)"));
+    }
+
+    #[test]
+    fn every_failure_lands_in_one_class_and_the_json_carries_it() {
+        let fail = |h: Halt| class(&r("t", false, h));
+        assert_eq!(class(&r("t", true, Halt::Done("x".into()))), "pass");
+        assert_eq!(fail(Halt::StepBudget), "step cap");
+        assert_eq!(fail(Halt::Done("x".into())), "wrong result");
+        assert_eq!(fail(Halt::Failed("it cannot be done".into())), "gave up");
+        assert_eq!(
+            fail(Halt::Failed(
+                "the model kept sending invalid actions".into()
+            )),
+            "invalid replies"
+        );
+        assert_eq!(
+            fail(Halt::Failed(
+                "screen capture failed: backend failure: Creation failed".into()
+            )),
+            "capture failure"
+        );
+        let mut denied = r("t", false, Halt::Done("x".into()));
+        denied.holds.denied = 1;
+        assert_eq!(class(&denied), "gate denied");
+        let j = json("m", &[vec![r("t", false, Halt::StepBudget)]]);
+        let t = &j["runs"][0][0];
+        assert_eq!(
+            (
+                t["class"].as_str(),
+                t["check"].as_str(),
+                t["seconds"].as_u64()
+            ),
+            (Some("step cap"), Some("no file"), Some(42))
+        );
     }
 
     #[test]
@@ -346,7 +416,10 @@ mod tests {
 
     #[test]
     fn shell_reports_exit_status() {
-        assert_eq!(shell("exit 0", &[]), Ok(true));
-        assert_eq!(shell("exit 3", &[]), Ok(false));
+        assert_eq!(shell("exit 0", &[]), Ok((true, String::new())));
+        assert_eq!(
+            shell("echo no file; exit 3", &[]),
+            Ok((false, "no file".into()))
+        );
     }
 }
