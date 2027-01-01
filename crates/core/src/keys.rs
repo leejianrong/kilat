@@ -3,11 +3,14 @@
 
 //! X11 keysyms for characters and for key combos written the way a model would ("ctrl+l", "Enter").
 
-const MODIFIERS: [(&str, i32); 4] = [
+const MODIFIERS: [(&str, i32); 7] = [
     ("ctrl", 0xffe3),
     ("shift", 0xffe1),
     ("alt", 0xffe9),
     ("super", 0xffeb),
+    ("win", 0xffeb),
+    ("cmd", 0xffeb),
+    ("meta", 0xffeb),
 ];
 const NAMED: [(&str, i32); 16] = [
     ("enter", 0xff0d),
@@ -51,7 +54,12 @@ pub fn parse_combo(combo: &str) -> Option<Vec<i32>> {
         .iter()
         .map(|m| MODIFIERS.iter().find(|(n, _)| n == m).map(|(_, k)| *k))
         .collect::<Option<Vec<_>>>()?;
-    let last = if let Some((_, k)) = NAMED.iter().find(|(n, _)| *n == key) {
+    // a bare "super" opens the launcher, so a modifier name is also a valid last key
+    let last = if let Some((_, k)) = NAMED
+        .iter()
+        .chain(MODIFIERS.iter())
+        .find(|(n, _)| *n == key)
+    {
         *k
     } else if let Some(n) = key
         .strip_prefix('f')
@@ -73,6 +81,12 @@ pub fn parse_combo(combo: &str) -> Option<Vec<i32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bare_super_is_a_key() {
+        assert_eq!(parse_combo("super"), Some(vec![0xffeb]));
+        assert_eq!(parse_combo("Win+d"), Some(vec![0xffeb, 0x64]));
+    }
 
     #[test]
     fn characters() {
