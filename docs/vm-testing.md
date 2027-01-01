@@ -71,6 +71,32 @@ are followed by a safety-check call that wants `{"verdict":"allow"}`. Each answe
 60-second timeout. Export with `semula export default --dir testenv/recordings/NAME`; replay steps are in
 `testenv/README`. A worked example is `testenv/recordings/calculator`.
 
+## First cut: semula with Haiku as the model (no OpenRouter credit)
+
+Before spending on a paid model, run the task once with Claude Haiku as the model. It finds harness bugs, bad checks and rough
+spots (an unclear prompt, a missing key name, a dialog that hides the answer) without the noise of a weak model: if Haiku
+cannot do it either, suspect the harness or the check first. It uses the Claude subscription, not the OpenRouter key.
+
+```bash
+make vm-haiku TASKS="h7 x4"     # MAX_STEPS=40 for the long ones; boots the VM and shuts it down at the end
+```
+
+How it is wired: the script starts [semula](https://github.com/leejianrong/semula) from a local checkout (`SEMULA_DIR`, default
+`~/projects/abang-ai/semula`, run with `uv`) in record mode with its **answerer hook** on (semula's guide `docs/guide/answerer.md`, ADR-0014).
+For every model call kilat parks in semula, semula starts one fresh process, `testenv/haiku_answer.py`, which fetches the
+newest screenshot, runs `claude -p --model haiku` with the conversation and the image, and returns the action. No long-lived
+agent, nothing carried between calls, nobody answering by hand. Then `kilat eval --only TASKS --no-tools` runs in the guest
+against semula. About 7 seconds a step, so a 37-step task is 5 minutes.
+
+Haiku also adds a `NOTE:` line when something about the prompt, the actions, the screenshot or the task is confusing, missing
+or looks like a bug. Those go to `haiku-notes.md`, never to kilat. Read them: they are the list of rough spots.
+
+`dist/haiku/<stamp>/` holds `eval.log`, `results.json` (class and check message per task), `sessions/` (trace and frames),
+`report-*.html`, `haiku-notes.md`, `semula.log`, and `recording/`, a semula export that replays the run with no model (see
+`make vm-record`). If a run fails, `haiku-notes.md.err` has the answerer's traceback (semula discards a hook's stderr). Limits:
+it measures Haiku, not the models we score, so it is a debugging step and never a score; semula returns no token usage, so the
+token columns read 0.
+
 ## Scoring models (OpenRouter or any endpoint)
 
 ```bash
