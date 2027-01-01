@@ -418,8 +418,8 @@ mod tests {
     fn shell_reports_exit_status() {
         assert_eq!(shell("exit 0", &[]), Ok((true, String::new())));
         assert_eq!(
-            shell("echo no file; exit 3", &[]),
-            Ok((false, "no file".into()))
+            shell("echo nofile; exit 3", &[]),
+            Ok((false, "nofile".into()))
         );
     }
 }
