@@ -91,11 +91,13 @@ against semula. About 7 seconds a step, so a 37-step task is 5 minutes.
 Haiku also adds a `NOTE:` line when something about the prompt, the actions, the screenshot or the task is confusing, missing
 or looks like a bug. Those go to `haiku-notes.md`, never to kilat. Read them: they are the list of rough spots.
 
+Each run also writes `video-<session>.mp4` (every screenshot for 2 s with the step and intent on a bar, from `testenv/session_video.py`) and `haiku-usage.jsonl`; the end of the log sums Haiku calls and tokens.
+
 `dist/haiku/<stamp>/` holds `eval.log`, `results.json` (class and check message per task), `sessions/` (trace and frames),
 `report-*.html`, `haiku-notes.md`, `semula.log`, and `recording/`, a semula export that replays the run with no model (see
 `make vm-record`). If a run fails, `haiku-notes.md.err` has the answerer's traceback (semula discards a hook's stderr). Limits:
-it measures Haiku, not the models we score, so it is a debugging step and never a score; semula returns no token usage, so the
-token columns read 0.
+it measures Haiku, not the models we score, so it is a debugging step and never a score. Token columns come from `claude -p`'s usage,
+which includes about 28k tokens of the CLI's own prompt per call, so they overstate kilat's prompt.
 
 ## Scoring models (OpenRouter or any endpoint)
 
