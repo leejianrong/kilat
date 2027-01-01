@@ -150,4 +150,8 @@ app-video: build ## record the app story (task, steps, confirm dialog, Deny) as 
 win-eval: ## Windows suite on the VM: fake-model baseline 0/4, then oracle 4/4. make win-eval EXE=path/to/kilat.exe (from CI's kilat-windows artifact)
 	testenv/win_eval_check.sh $(EXE)
 
-.PHONY: bench-test bench-setup bench-capture bench bench-report help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-matrix vm-down vm-record vm-haiku win-up win-down win-eval app-demo app-window-check app-stop-check app-seethrough-check app-steer-check app-approve-check app-meter-check app-video
+.PHONY: bench-test bench-setup bench-capture bench bench-report help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-matrix vm-down vm-record vm-haiku archive-runs win-up win-down win-eval app-demo app-window-check app-stop-check app-seethrough-check app-steer-check app-approve-check app-meter-check app-video
+
+# Tar every run's traces and screenshots into dist/archive/ (kept out of git: frames are screenshots).
+archive-runs:
+	@mkdir -p dist/archive && f=dist/archive/runs-$$(date +%Y%m%d-%H%M%S).tgz && tar czf $$f --exclude=semula-data --exclude=dist/archive dist/haiku dist/runs 2>/dev/null; ls -lh $$f

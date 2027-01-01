@@ -123,6 +123,14 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reasoning: Option<String>,
     },
+    /// What the model was sent this step, for the record: `decide` is the newest message (the history before it is the earlier
+    /// steps' lines), `verify` is the whole safety-check conversation. Screenshots are named `[screenshot]`; the frames are
+    /// the step files next to the trace.
+    Prompted {
+        step: u32,
+        call: String,
+        text: String,
+    },
     /// The safety checker's answer for a low-risk action: `allow`, `confirm: why` or `error: why`.
     Verified {
         step: u32,
@@ -397,6 +405,11 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
         let remaining = budget.max_time.saturating_sub(start.elapsed());
         let history = messages(task, &turns);
         let spent = live.meter.snapshot();
+        observe(&Event::Prompted {
+            step,
+            call: "decide".into(),
+            text: sent(&history[history.len() - 1..]),
+        });
         let thinking = tokio::time::timeout(remaining, provider.decide(&history));
         let decided = match or_stop(stop, thinking).await {
             None => return finish(step, Halt::Stopped, &mut observe),
@@ -471,6 +484,11 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                     }
                     Gate::Verify => {
                         let ask = verifier_messages(task, &turns, &proposal);
+                        observe(&Event::Prompted {
+                            step,
+                            call: "verify".into(),
+                            text: sent(&ask),
+                        });
                         let Some(verdict) = or_stop(stop, provider.verify(&ask)).await else {
                             return finish(step, Halt::Stopped, &mut observe);
                         };
@@ -616,6 +634,22 @@ fn observation_text(step: u32, w: u32, h: u32, follow_up: bool, relative: bool) 
     } else {
         format!("Screenshot{}.{hint}", &shot["screenshot".len()..])
     }
+}
+
+/// The messages as plain text for the trace: one `role: text` line each, images as `[screenshot]`.
+fn sent(messages: &[Message]) -> String {
+    let line = |m: &Message| {
+        let parts: Vec<&str> = m
+            .parts
+            .iter()
+            .map(|p| match p {
+                Part::Text(t) => t.as_str(),
+                Part::Image(_) => "[screenshot]",
+            })
+            .collect();
+        format!("{:?}: {}", m.role, parts.join(" "))
+    };
+    messages.iter().map(line).collect::<Vec<_>>().join("\n")
 }
 
 /// The task always comes first and is never trimmed; only screenshots older than [`FRAMES_KEPT`] are dropped.
@@ -834,6 +868,22 @@ mod tests {
 
     async fn go(provider: &Scripted, budget: Budget) -> (Outcome, FakeComputer, Vec<Event>) {
         go_with(provider, &person(true), budget).await
+    }
+
+    #[tokio::test]
+    async fn every_decide_call_records_the_message_it_sent() {
+        let p = Scripted::new(vec![Ok(click(50, 25)), Ok(done())]);
+        let (_, _, events) = go(&p, budget()).await;
+        let sent: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Prompted { step, call, text } => Some((*step, call.as_str(), text.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sent.len(), 2);
+        assert!(sent[0].2.starts_with("User: Screenshot"), "{}", sent[0].2);
+        assert!(sent[0].2.contains("[screenshot]"));
     }
 
     #[tokio::test]

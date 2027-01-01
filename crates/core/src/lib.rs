@@ -17,5 +17,5 @@ pub use agent::{run, run_steered, Budget, Confirmer, Event, Halt, Live, Outcome}
 pub use computer::{Computer, ComputerError, Frame, InputAction, MouseButton};
 pub use provider::{
     Decided, Message, OpenAiConfig, OpenAiProvider, Part, Price, Provider, ProviderError, Role,
-    Usage, UsageMeter, Verdict,
+    Usage, UsageMeter, Verdict, SYSTEM_PROMPT,
 };

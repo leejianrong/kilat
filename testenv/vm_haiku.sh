@@ -13,6 +13,7 @@ cd "$(dirname "$0")"
 TASKS=${1:?usage: vm_haiku.sh "h7 x4"}
 SUITE=${SUITE:-suite-hard} MAX_STEPS=${MAX_STEPS:-30} PORT=${SEMULA_PORT:-8092}
 SEMULA_DIR=${SEMULA_DIR:-$HOME/projects/abang-ai/semula} V=./vm.sh
+make -C .. build >/dev/null || exit 1 # the guest gets target/debug/kilat: a stale build hides what you just changed
 OUT=$(cd .. && pwd)/dist/haiku/$(date +%Y%m%d-%H%M%S)
 mkdir -p "$OUT/recording" "$OUT/sessions" "$OUT/semula-data"
 S() { (cd "$SEMULA_DIR" && uv run --quiet semula --url "http://127.0.0.1:$PORT" "$@"); }

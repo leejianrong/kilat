@@ -222,6 +222,7 @@ fn describe(e: &Event) -> String {
             completion_tokens,
             ..
         } => format!("{step:>2}. replied ({prompt_tokens} in / {completion_tokens} out)"),
+        Event::Prompted { step, call, .. } => format!("{step:>2}. sent the {call} request"),
         Event::Verified { step, verdict } => format!("{step:>2}. safety check: {verdict}"),
         Event::Debrief { step, text } => format!("{step:>2}. debrief: {text}"),
         Event::Halted { step, halt } => match halt {
@@ -253,7 +254,7 @@ async fn run_task<C: Computer, F: Confirmer>(
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join("trace.jsonl");
     let mut trace = std::fs::File::create(&path).map_err(|e| e.to_string())?;
-    let header = serde_json::json!({"task": req.task, "model": cfg.model, "base_url": cfg.base_url, "started_ms": id.parse::<u128>().unwrap_or(0)});
+    let header = serde_json::json!({"task": req.task, "model": cfg.model, "base_url": cfg.base_url, "started_ms": id.parse::<u128>().unwrap_or(0), "system_prompt": kilat_core::SYSTEM_PROMPT});
     writeln!(trace, "{header}").map_err(|e| e.to_string())?;
     eprintln!("trace: {}", path.display());
 
@@ -307,6 +308,7 @@ pub(crate) fn print_event(e: &Event) {
             let took = began.map_or(0.0, |t| t.elapsed().as_secs_f32());
             eprintln!("{}  [{took:.1}s, {tokens}]", describe(e));
         }
+        Event::Prompted { .. } => {} // trace only
         _ => eprintln!("{}", describe(e)),
     }
 }
