@@ -14,6 +14,7 @@ set -uo pipefail
 cd "$(dirname "$0")"
 MODEL=${1:?usage: vm_eval_live.sh MODEL [BASE_URL]}
 REPEAT=${REPEAT:-1} # suite passes in this run (testenv/vm_matrix.sh sets it)
+MAX_STEPS=${MAX_STEPS:-15} # per-task step cap; the hard suite needs more
 URL=${2:-https://openrouter.ai/api/v1}
 OUT=$(cd .. && pwd)/dist/runs/$(date +%Y%m%d-%H%M%S)-${MODEL//\//_}
 mkdir -p "$OUT/shots" "$OUT/sessions"
@@ -36,7 +37,7 @@ echo "--approve-low-risk ${EVAL_FLAGS:-}" > "$OUT/flags.txt"
 # The guest holds 6 GB on a shared box: stop it when the run ends (KEEP_VM=1 to keep it for the next run).
 trap 'kill $SHOTS 2>/dev/null; [ -n "${KEEP_VM:-}" ] || $V down' EXIT
 
-key | $V sh "read -r KILAT_API_KEY; export KILAT_API_KEY KILAT_BASE_URL='$URL' KILAT_MODEL='$MODEL'; /tmp/kilat eval /tmp/${SUITE:-suite-apps}.json --max-steps 15 --target 0.0 --approve-low-risk --repeat $REPEAT --json /tmp/results.json ${EVAL_FLAGS:-}" 2>&1 | tee "$OUT/eval.log"
+key | $V sh "read -r KILAT_API_KEY; export KILAT_API_KEY KILAT_BASE_URL='$URL' KILAT_MODEL='$MODEL'; /tmp/kilat eval /tmp/${SUITE:-suite-apps}.json --max-steps $MAX_STEPS --target 0.0 --approve-low-risk --repeat $REPEAT --json /tmp/results.json ${EVAL_FLAGS:-}" 2>&1 | tee "$OUT/eval.log"
 rc=${PIPESTATUS[1]}
 
 kill $SHOTS 2>/dev/null
