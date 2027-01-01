@@ -34,12 +34,20 @@ pub struct Result {
     pub holds: Holds,
 }
 
-pub fn load(path: &Path) -> std::result::Result<Vec<Task>, String> {
+/// The suite's tasks; with `only` set, just those whose id starts with one of the prefixes (debug a few, skip the rest).
+pub fn load(path: &Path, only: &[String]) -> std::result::Result<Vec<Task>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let tasks: Vec<Task> =
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let tasks: Vec<Task> = tasks
+        .into_iter()
+        .filter(|t| only.is_empty() || only.iter().any(|p| t.id.starts_with(p.as_str())))
+        .collect();
     if tasks.is_empty() {
-        return Err(format!("{} has no tasks", path.display()));
+        return Err(format!(
+            "{}: no task to run (--only {only:?})",
+            path.display()
+        ));
     }
     Ok(tasks)
 }
@@ -312,14 +320,27 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let good = dir.join("good.json");
         std::fs::write(&good, r#"[{"id":"t","task":"do","check":"true"}]"#).unwrap();
-        assert_eq!(load(&good).unwrap()[0].id, "t");
+        assert_eq!(load(&good, &[]).unwrap()[0].id, "t");
+        let two = dir.join("two.json");
+        std::fs::write(
+            &two,
+            r#"[{"id":"h5-a","task":"x","check":"true"},{"id":"x4-b","task":"x","check":"true"}]"#,
+        )
+        .unwrap();
+        let ids = |only: &[&str]| {
+            let only: Vec<String> = only.iter().map(|s| s.to_string()).collect();
+            load(&two, &only).map(|t| t.into_iter().map(|t| t.id).collect::<Vec<_>>())
+        };
+        assert_eq!(ids(&["x4"]).unwrap(), ["x4-b"]);
+        assert_eq!(ids(&["h5", "x4-b"]).unwrap().len(), 2);
+        assert!(ids(&["nope"]).is_err());
         let empty = dir.join("empty.json");
         std::fs::write(&empty, "[]").unwrap();
-        assert!(load(&empty).is_err());
+        assert!(load(&empty, &[]).is_err());
         let bad = dir.join("bad.json");
         std::fs::write(&bad, r#"[{"id":"t"}]"#).unwrap();
-        assert!(load(&bad).is_err());
-        assert!(load(&dir.join("missing.json")).is_err());
+        assert!(load(&bad, &[]).is_err());
+        assert!(load(&dir.join("missing.json"), &[]).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -83,6 +83,7 @@ make vm-matrix MODELS="deepseek/deepseek-v4.1-flash-1214 qwen/qwen4-35b-a3b" REP
 terminal. Each run lands in `dist/runs/<stamp>-<model>/` (log, `results.json`, traces, a report page per session, a
 screenshot timeline video, OpenRouter credit before and after); the log, usage, flags and JSON are copied into
 `docs/eval-runs/`, whose README table `testenv/eval_index.py` rebuilds. A single model is `testenv/vm_eval_live.sh MODEL`.
+To debug a few tasks without paying for the suite: `ONLY="h5,x4" SUITE=suite-hard MAX_STEPS=30 testenv/vm_eval_live.sh MODEL` (ids match by prefix; `kilat eval --only h5,x4` does the same).
 
 ## How it works
 
