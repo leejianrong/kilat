@@ -102,6 +102,9 @@ enum Command {
         /// Also write every result to this file as JSON.
         #[arg(long)]
         json: Option<PathBuf>,
+        /// Run only the tasks whose id starts with one of these (comma separated), e.g. `--only h5,x4`.
+        #[arg(long, value_delimiter = ',')]
+        only: Vec<String>,
         #[command(flatten)]
         model: ModelArgs,
     },
@@ -289,9 +292,10 @@ async fn eval(
     approve_low_risk: bool,
     repeat: u32,
     json: Option<PathBuf>,
+    only: Vec<String>,
     args: ModelArgs,
 ) -> Result<i32, String> {
-    let tasks = eval::load(&suite)?;
+    let tasks = eval::load(&suite, &only)?;
     let stop = control::stop_signal()?;
     let model = args.model.as_deref().unwrap_or("saved settings");
     let mut runs: Vec<Vec<eval::Result>> = Vec::new();
@@ -624,10 +628,11 @@ async fn real_main() -> ExitCode {
             approve_low_risk,
             repeat,
             json,
+            only,
             model,
         } => finish(
             "eval",
-            eval(suite, target, approve_low_risk, repeat, json, model).await,
+            eval(suite, target, approve_low_risk, repeat, json, only, model).await,
         ),
     }
 }
