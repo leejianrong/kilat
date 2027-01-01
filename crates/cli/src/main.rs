@@ -211,6 +211,13 @@ fn describe(e: &Event) -> String {
         Event::Steered { step, text } => format!("{step:>2}. you said: {text}"),
         Event::Captured { step, .. } => format!("{step:>2}. captured"),
         Event::Invalid { step, problem, .. } => format!("{step:>2}. invalid reply: {problem}"),
+        Event::Decided {
+            step,
+            prompt_tokens,
+            completion_tokens,
+            ..
+        } => format!("{step:>2}. replied ({prompt_tokens} in / {completion_tokens} out)"),
+        Event::Verified { step, verdict } => format!("{step:>2}. safety check: {verdict}"),
         Event::Halted { step, halt } => match halt {
             Halt::Stopped => format!("{step:>2}. stopped"),
             Halt::StepBudget => format!("{step:>2}. out of steps"),
@@ -243,6 +250,7 @@ async fn run_task<C: Computer, F: Confirmer>(
     writeln!(trace, "{header}").map_err(|e| e.to_string())?;
     eprintln!("trace: {}", path.display());
 
+    let began = std::time::Instant::now();
     let outcome = kilat_core::run_steered(
         pc,
         &provider,
@@ -255,7 +263,8 @@ async fn run_task<C: Computer, F: Confirmer>(
             if let Event::Captured { step, jpeg } = e {
                 let _ = std::fs::write(dir.join(format!("step-{step}.jpg")), jpeg);
             }
-            if let Ok(line) = serde_json::to_string(e) {
+            if let Ok(mut line) = serde_json::to_value(e) {
+                line["t"] = serde_json::json!(began.elapsed().as_millis() as u64);
                 let _ = writeln!(trace, "{line}");
             }
             on_event(e);
@@ -270,7 +279,7 @@ async fn run_task<C: Computer, F: Confirmer>(
 
 /// Terminal observer: one line per step on stderr.
 pub(crate) fn print_event(e: &Event) {
-    if !matches!(e, Event::Captured { .. }) {
+    if !matches!(e, Event::Captured { .. } | Event::Decided { .. }) {
         eprintln!("{}", describe(e));
     }
 }

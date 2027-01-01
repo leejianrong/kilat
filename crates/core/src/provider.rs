@@ -126,9 +126,19 @@ impl UsageMeter {
     }
 }
 
+/// A parsed reply with what the model actually sent, for the trace.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Decided {
+    pub proposal: Proposal,
+    /// The action JSON as received.
+    pub raw: String,
+    /// Reasoning fields and any prose beside the action, when the endpoint returned them.
+    pub reasoning: Option<String>,
+}
+
 #[allow(async_fn_in_trait)]
 pub trait Provider {
-    async fn decide(&self, messages: &[Message]) -> Result<Proposal, ProviderError>;
+    async fn decide(&self, messages: &[Message]) -> Result<Decided, ProviderError>;
     /// A separate call with its own prompt, so a hijacked task prompt does not also hijack the check.
     async fn verify(&self, messages: &[Message]) -> Result<Verdict, ProviderError>;
 }
@@ -243,7 +253,7 @@ impl OpenAiProvider {
 }
 
 impl Provider for OpenAiProvider {
-    async fn decide(&self, messages: &[Message]) -> Result<Proposal, ProviderError> {
+    async fn decide(&self, messages: &[Message]) -> Result<Decided, ProviderError> {
         let reply = self
             .ask(&self.request_body(SYSTEM_PROMPT, messages, true))
             .await?;
@@ -324,9 +334,22 @@ fn reply_json(reply: &Value) -> Result<&str, ProviderError> {
         })
 }
 
-fn parse_reply(reply: &Value) -> Result<Proposal, ProviderError> {
+fn parse_reply(reply: &Value) -> Result<Decided, ProviderError> {
     let raw = reply_json(reply)?;
-    serde_json::from_str(raw).map_err(|e| ProviderError::BadReply(format!("{e}: {raw}")))
+    let proposal =
+        serde_json::from_str(raw).map_err(|e| ProviderError::BadReply(format!("{e}: {raw}")))?;
+    let message = &reply["choices"][0]["message"];
+    let said = ["reasoning_content", "reasoning", "content"]
+        .iter()
+        .filter_map(|k| message[k].as_str())
+        .filter(|t| !t.trim().is_empty() && !t.contains(raw))
+        .collect::<Vec<_>>()
+        .join("\n---\n");
+    Ok(Decided {
+        proposal,
+        raw: raw.to_owned(),
+        reasoning: (!said.is_empty()).then_some(said),
+    })
 }
 
 /// Anything but a clear "allow" is treated as a request to confirm.
@@ -463,6 +486,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_reply_keeps_the_raw_action_and_any_reasoning_beside_it() {
+        let args = r#"{"intent":"i","risk":"none","action":"wait","ms":5}"#;
+        let body = json!({"choices": [{"message": {
+            "content": "Let me wait for the page.",
+            "reasoning_content": "The page is loading.",
+            "tool_calls": [{"function": {"name": "computer", "arguments": args}}]}}]});
+        let d = parse_reply(&body).unwrap();
+        assert_eq!(d.raw, args);
+        assert_eq!(
+            d.reasoning.as_deref(),
+            Some("The page is loading.\n---\nLet me wait for the page.")
+        );
+        // A text-only reply is its own raw text: no duplicate as "reasoning".
+        let text: Value = serde_json::from_str(&text_reply(args)).unwrap();
+        assert_eq!(parse_reply(&text).unwrap().reasoning, None);
+    }
+
+    #[tokio::test]
     async fn tool_call_reply_is_parsed_and_request_carries_image_and_tool() {
         let (url, server) = serve(vec![(
             200,
@@ -472,7 +513,8 @@ mod tests {
         let action = provider(url, true)
             .decide(&user_with_image())
             .await
-            .unwrap();
+            .unwrap()
+            .proposal;
         assert_eq!(
             action.action,
             Action::Click {
@@ -498,7 +540,8 @@ mod tests {
         let action = provider(url, false)
             .decide(&user_with_image())
             .await
-            .unwrap();
+            .unwrap()
+            .proposal;
         assert_eq!(
             action.action,
             Action::Type {
@@ -517,7 +560,8 @@ mod tests {
         let action = provider(url, false)
             .decide(&user_with_image())
             .await
-            .unwrap();
+            .unwrap()
+            .proposal;
         assert_eq!(
             action.action,
             Action::Done {

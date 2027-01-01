@@ -42,6 +42,32 @@ pub fn render(trace: &str, jpeg: impl Fn(u64) -> Option<Vec<u8>>) -> String {
                     );
                 }
             }
+            "decided" => {
+                let _ = write!(
+                    body,
+                    "<p class=\"meta\">{} in / {} out tokens{}</p>",
+                    ev["prompt_tokens"],
+                    ev["completion_tokens"],
+                    ev["t"].as_u64().map_or(String::new(), |t| format!(
+                        " · at {:.1}s",
+                        t as f64 / 1000.0
+                    )),
+                );
+                if let Some(r) = ev["reasoning"].as_str() {
+                    let _ = write!(
+                        body,
+                        "<details><summary>what it said</summary><pre>{}</pre></details>",
+                        esc(r)
+                    );
+                }
+            }
+            "verified" => {
+                let _ = write!(
+                    body,
+                    "<p class=\"meta\">safety check: {}</p>",
+                    esc(text(ev, "verdict"))
+                );
+            }
             "acted" => {
                 let p = &ev["proposal"];
                 let mut action = p.clone();
@@ -108,7 +134,7 @@ pub fn render(trace: &str, jpeg: impl Fn(u64) -> Option<Vec<u8>>) -> String {
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Kilat run: {t}</title>\
 <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:960px;margin:0 auto;padding:16px;background:#14161a;color:#e8eaed}}\
 img{{width:100%;border:1px solid #2d323b;border-radius:6px}}section{{border-top:1px solid #2d323b;margin-top:16px}}\
-code{{background:#0d0f12;padding:2px 6px;border-radius:4px}}.risk{{color:#98a0ab;font-size:13px}}.risk.low{{color:#e6b450}}\
+code{{background:#0d0f12;padding:2px 6px;border-radius:4px}}.risk,.meta{{color:#98a0ab;font-size:13px}}pre{{white-space:pre-wrap}}.risk.low{{color:#e6b450}}\
 .risk.none{{color:#5fc28a}}.note{{color:#e6b450}}.end{{font-weight:600}}</style></head><body>\
 <h1>{t}</h1><p>{m}</p>{body}</body></html>",
         t = esc(task),
@@ -172,6 +198,23 @@ mod tests {
         assert!(html.contains("Ended: done ok &amp; done"));
         assert!(html.contains("Tokens: 12.3k in / 0.4k out"));
         assert!(html.contains("&quot;action&quot;:&quot;click&quot;"));
+    }
+
+    #[test]
+    fn shows_tokens_time_reasoning_and_the_safety_verdict() {
+        let trace = concat!(
+            "{\"task\":\"t\",\"model\":\"m\"}\n",
+            "{\"kind\":\"captured\",\"step\":1,\"t\":10}\n",
+            "{\"kind\":\"decided\",\"step\":1,\"prompt_tokens\":3500,\"completion_tokens\":90,\"raw\":\"{}\",\"reasoning\":\"<b>hmm</b>\",\"t\":2500}\n",
+            "{\"kind\":\"verified\",\"step\":1,\"verdict\":\"allow\",\"t\":3100}\n",
+        );
+        let html = render(trace, |_| None);
+        assert!(html.contains("3500 in / 90 out tokens · at 2.5s"), "{html}");
+        assert!(
+            html.contains("&lt;b&gt;hmm&lt;/b&gt;"),
+            "reasoning is escaped"
+        );
+        assert!(html.contains("safety check: allow"));
     }
 
     #[test]
