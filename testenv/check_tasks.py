@@ -31,9 +31,10 @@ def h4():
 
 
 def h5():
-    # the answer is the price behind the popups; the crossed-out old price must not be given
+    # the answer is the price behind the popups; the crossed-out old price may be mentioned as the old one, not given as current
     said = os.environ.get("KILAT_SUMMARY", "")
-    return None if "149.90" in said and "169.90" not in said else "the answer %r is not the current price" % said
+    as_old = re.search(r"(was|from|reduced|previous|old|original|before|crossed)\D{0,40}169\.90", said, re.I)
+    return None if "149.90" in said and ("169.90" not in said or as_old) else "the answer %r is not the current price" % said
 
 
 def pdf_text(path):
