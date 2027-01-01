@@ -107,6 +107,20 @@ pub enum Event {
         step: u32,
         text: String,
     },
+    /// The model answered: what it said and what the call cost. `reasoning` is whatever else came back with the action.
+    Decided {
+        step: u32,
+        prompt_tokens: u64,
+        completion_tokens: u64,
+        raw: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reasoning: Option<String>,
+    },
+    /// The safety checker's answer for a low-risk action: `allow`, `confirm: why` or `error: why`.
+    Verified {
+        step: u32,
+        verdict: String,
+    },
     /// The reply was unusable; the message goes back to the model.
     Invalid {
         step: u32,
@@ -225,6 +239,7 @@ pub async fn run_steered<C: Computer, P: Provider, F: Confirmer>(
     let mut limiter = Limiter::new(budget.max_actions_per_sec);
     loop {
         if step >= budget.max_steps {
+            last_look(computer, step, &mut observe).await;
             return finish(step, Halt::StepBudget, &mut observe);
         }
         if start.elapsed() >= budget.max_time {
@@ -284,6 +299,7 @@ pub async fn run_steered<C: Computer, P: Provider, F: Confirmer>(
 
         let remaining = budget.max_time.saturating_sub(start.elapsed());
         let history = messages(task, &turns);
+        let spent = live.meter.snapshot();
         let thinking = tokio::time::timeout(remaining, provider.decide(&history));
         let decided = match or_stop(stop, thinking).await {
             None => return finish(step, Halt::Stopped, &mut observe),
@@ -291,9 +307,17 @@ pub async fn run_steered<C: Computer, P: Provider, F: Confirmer>(
             Some(Ok(r)) => r,
         };
         let (proposal, reply) = match decided {
-            Ok(a) => {
-                let text = serde_json::to_string(&a).unwrap_or_default();
-                (a, text)
+            Ok(d) => {
+                let now = live.meter.snapshot();
+                observe(&Event::Decided {
+                    step,
+                    prompt_tokens: now.prompt_tokens - spent.prompt_tokens,
+                    completion_tokens: now.completion_tokens - spent.completion_tokens,
+                    raw: d.raw,
+                    reasoning: d.reasoning,
+                });
+                let text = serde_json::to_string(&d.proposal).unwrap_or_default();
+                (d.proposal, text)
             }
             Err(ProviderError::BadReply(text)) => {
                 invalid += 1;
@@ -353,6 +377,15 @@ pub async fn run_steered<C: Computer, P: Provider, F: Confirmer>(
                         let Some(verdict) = or_stop(stop, provider.verify(&ask)).await else {
                             return finish(step, Halt::Stopped, &mut observe);
                         };
+                        let said = match &verdict {
+                            Ok(Verdict::Allow) => "allow".to_owned(),
+                            Ok(Verdict::Confirm(why)) => format!("confirm: {why}"),
+                            Err(e) => format!("error: {e}"),
+                        };
+                        observe(&Event::Verified {
+                            step,
+                            verdict: said,
+                        });
                         match verdict {
                             Ok(Verdict::Allow) => None,
                             Ok(Verdict::Confirm(why)) => {
@@ -392,7 +425,10 @@ pub async fn run_steered<C: Computer, P: Provider, F: Confirmer>(
                 }
                 observe(&Event::Acted { step, proposal });
                 match resolved {
-                    Step::Done(summary) => return finish(step, Halt::Done(summary), &mut observe),
+                    Step::Done(summary) => {
+                        last_look(computer, step, &mut observe).await;
+                        return finish(step, Halt::Done(summary), &mut observe);
+                    }
                     Step::Fail(reason) => return finish(step, Halt::Failed(reason), &mut observe),
                     Step::Wait(d) => {
                         if or_stop(stop, tokio::time::sleep(d)).await.is_none() {
@@ -418,6 +454,16 @@ pub async fn run_steered<C: Computer, P: Provider, F: Confirmer>(
                 }
             }
         }
+    }
+}
+
+/// One more screenshot after the last action, saved as the next step's frame, so the trace shows the state the run ended in.
+async fn last_look<C: Computer>(computer: &mut C, step: u32, observe: &mut impl FnMut(&Event)) {
+    if let Ok(frame) = computer.capture().await {
+        observe(&Event::Captured {
+            step: step + 1,
+            jpeg: frame.jpeg,
+        });
     }
 }
 
@@ -507,6 +553,7 @@ mod tests {
     use super::*;
     use crate::action::Action;
     use crate::computer::{ComputerError, Frame, InputAction, MouseButton};
+    use crate::provider::Decided;
 
     struct FakeComputer {
         performed: Vec<InputAction>,
@@ -554,13 +601,19 @@ mod tests {
     }
 
     impl Provider for Scripted {
-        async fn decide(&self, messages: &[Message]) -> Result<Proposal, ProviderError> {
+        async fn decide(&self, messages: &[Message]) -> Result<Decided, ProviderError> {
             self.seen.borrow_mut().push(messages.to_vec());
             tokio::time::sleep(self.delay).await;
-            self.answers
+            let proposal = self
+                .answers
                 .borrow_mut()
                 .pop_front()
-                .expect("script ran out")
+                .expect("script ran out")?;
+            Ok(Decided {
+                raw: serde_json::to_string(&proposal).unwrap(),
+                reasoning: Some("because".into()),
+                proposal,
+            })
         }
         async fn verify(&self, messages: &[Message]) -> Result<Verdict, ProviderError> {
             self.verified.borrow_mut().push(messages.to_vec());
@@ -673,6 +726,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn every_step_leaves_what_the_model_said_and_the_run_ends_on_a_last_frame() {
+        let p = Scripted::new(vec![Ok(click(50, 25)), Ok(done())]);
+        let (_, _, events) = go(&p, budget()).await;
+        let said: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Decided {
+                    step,
+                    raw,
+                    reasoning,
+                    ..
+                } => Some((*step, raw.contains("click"), reasoning.is_some())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(said, [(1, true, true), (2, false, true)]);
+        let shots: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Captured { step, .. } => Some(*step),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            shots,
+            [1, 2, 3],
+            "step 3 is the screen after the last action"
+        );
+    }
+
+    #[tokio::test]
     async fn clicks_then_finishes_with_scaled_input() {
         let p = Scripted::new(vec![Ok(click(50, 25)), Ok(done())]);
         let (out, computer, events) = go(&p, budget()).await;
@@ -698,7 +782,7 @@ mod tests {
                 }
             })
             .collect();
-        assert_eq!(frames, vec![(1, vec![0]), (2, vec![1])]);
+        assert_eq!(frames, vec![(1, vec![0]), (2, vec![1]), (3, vec![1])]);
     }
 
     #[tokio::test]
