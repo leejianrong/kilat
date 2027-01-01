@@ -312,6 +312,8 @@ pub struct Finished {
     pub steps: u32,
     pub usage: Usage,
     pub holds: Holds,
+    /// The model's answer when it was asked how the run went.
+    pub debrief: Option<String>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -357,6 +359,7 @@ pub async fn run_session(
     let (_, mut events) = open("GET", &format!("/v1/sessions/{id}/events"), None).await?;
     let mut line = String::new();
     let mut holds = Holds::default();
+    let mut debrief = None;
     loop {
         line.clear();
         let read = tokio::select! {
@@ -401,6 +404,7 @@ pub async fn run_session(
                 let action = serde_json::to_string(&action).unwrap_or_default();
                 tokio::spawn(ask(id.clone(), intent, action, reason));
             }
+            Event::Debrief { text, .. } => debrief = Some(text),
             Event::Halted { step, halt } => {
                 let (_, session) = call("GET", &format!("/v1/sessions/{id}"), None).await?;
                 let usage = serde_json::from_value(session["usage"].clone()).unwrap_or_default();
@@ -409,6 +413,7 @@ pub async fn run_session(
                     steps: step,
                     usage,
                     holds,
+                    debrief,
                 });
             }
             _ => {}
@@ -463,6 +468,7 @@ mod tests {
             relative_coords: false,
             max_cost: None,
             price: None,
+            debrief: false,
             limits: Default::default(),
             api_key: None,
         };

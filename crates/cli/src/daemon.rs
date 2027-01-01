@@ -87,6 +87,9 @@ pub struct RunRequest {
     /// US dollars per million tokens; filled from the model's profile when absent.
     #[serde(default)]
     pub price: Option<Price>,
+    /// Ask the model how the run went once it ends (`kilat eval --debrief`).
+    #[serde(default)]
+    pub debrief: bool,
     #[serde(flatten)]
     pub limits: Limits,
     #[serde(skip)]
@@ -123,6 +126,7 @@ impl RunRequest {
             relative_coords: self.relative_coords,
             max_cost: self.max_cost,
             price: self.price,
+            debrief: self.debrief,
         }
     }
 }

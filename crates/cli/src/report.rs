@@ -61,6 +61,13 @@ pub fn render(trace: &str, jpeg: impl Fn(u64) -> Option<Vec<u8>>) -> String {
                     );
                 }
             }
+            "debrief" => {
+                let _ = write!(
+                    body,
+                    "<section><h2>Debrief</h2><pre>{}</pre></section>",
+                    esc(text(ev, "text"))
+                );
+            }
             "verified" => {
                 let _ = write!(
                     body,
