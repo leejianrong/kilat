@@ -17,8 +17,8 @@ OUT=$(cd .. && pwd)/dist/haiku/$(date +%Y%m%d-%H%M%S)
 mkdir -p "$OUT/recording" "$OUT/sessions" "$OUT/semula-data"
 S() { (cd "$SEMULA_DIR" && uv run --quiet semula --url "http://127.0.0.1:$PORT" "$@"); }
 
-export SEMULA_MODE=record SEMULA_PORT=$PORT SEMULA_DATA_DIR=$OUT/semula-data HAIKU_NOTES=$OUT/haiku-notes.md HAIKU_SEMULA_URL=http://127.0.0.1:$PORT
-export SEMULA_ANSWERER_COMMAND="[\"python3\",\"$PWD/haiku_answer.py\"]" SEMULA_ANSWERER_ENV=HAIKU_NOTES,HAIKU_SEMULA_URL SEMULA_ANSWERER_CONCURRENCY=1
+export SEMULA_MODE=record SEMULA_PORT=$PORT SEMULA_DATA_DIR=$OUT/semula-data HAIKU_NOTES=$OUT/haiku-notes.md HAIKU_USAGE=$OUT/haiku-usage.jsonl HAIKU_SEMULA_URL=http://127.0.0.1:$PORT
+export SEMULA_ANSWERER_COMMAND="[\"python3\",\"$PWD/haiku_answer.py\"]" SEMULA_ANSWERER_ENV=HAIKU_NOTES,HAIKU_USAGE,HAIKU_SEMULA_URL SEMULA_ANSWERER_CONCURRENCY=1
 setsid bash -c "cd '$SEMULA_DIR' && exec uv run --quiet semula serve" > "$OUT/semula.log" 2>&1 &
 SERVER=$!
 trap 'S export default --dir "$OUT/recording" >/dev/null 2>&1; kill -- -$SERVER 2>/dev/null; $V down' EXIT
@@ -36,4 +36,11 @@ $V sh "KILAT_BASE_URL=http://10.0.2.2:$PORT/v1 KILAT_MODEL=semula /tmp/kilat eva
 $V ssh 'cat /tmp/results.json' > "$OUT/results.json" 2>/dev/null
 $V ssh 'cd /tmp/state/kilat && tar c sessions' | tar x -C "$OUT" 2>/dev/null
 for d in "$OUT"/sessions/*/; do ../target/debug/kilat report "$d" --out "$OUT/report-$(basename "$d").html" >/dev/null 2>&1; done
+for d in "$OUT"/sessions/*/; do python3 session_video.py "$d" "$OUT/video-$(basename "$d").mp4" >/dev/null 2>&1; done
+python3 - "$OUT/haiku-usage.jsonl" <<'PY'
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1])] if __import__("os").path.exists(sys.argv[1]) else []
+t = lambda k: sum(r[k] for r in rows)
+print("haiku calls %d: input %d, cache write %d, cache read %d, output %d tokens, about $%.2f list price" % (len(rows), t("input"), t("cache_write"), t("cache_read"), t("output"), t("usd")))
+PY
 echo "saved in $OUT"

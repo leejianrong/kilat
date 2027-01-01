@@ -40,10 +40,20 @@ def main():
         images = json.load(r).get("images") or []
     if images:
         open("shot.jpg", "wb").write(urllib.request.urlopen(base + images[-1]["url"], timeout=20).read())
-    out = subprocess.run(
-        ["claude", "-p", "--model", "haiku", "--allowedTools=Read", "--", PROMPT + convo],
+    run = subprocess.run(
+        ["claude", "-p", "--model", "haiku", "--output-format", "json", "--allowedTools=Read", "--", PROMPT + convo],
         capture_output=True, text=True, timeout=100,
-    ).stdout
+    )
+    reply = json.loads(run.stdout)
+    out = reply["result"]
+    u = reply["usage"]
+    # the claude CLI adds about 28k tokens of its own prompt to every call (mostly cache reads), so this is the cost of
+    # the Haiku route, not of kilat's prompt alone
+    usage = {"input": u["input_tokens"], "cache_write": u["cache_creation_input_tokens"],
+             "cache_read": u["cache_read_input_tokens"], "output": u["output_tokens"], "usd": reply["total_cost_usd"]}
+    if os.environ.get("HAIKU_USAGE"):
+        with open(os.environ["HAIKU_USAGE"], "a") as f:
+            f.write(json.dumps(dict(usage, pending=job["pending_id"])) + "\n")
     body, _, note = out.partition("NOTE:")
     start = body.find("{")
     answer, _ = json.JSONDecoder().raw_decode(body[start:])
@@ -51,7 +61,9 @@ def main():
     if note and note.lower() != "none" and os.environ.get("HAIKU_NOTES"):
         with open(os.environ["HAIKU_NOTES"], "a") as f:
             f.write("- %s\n" % " ".join(note.split()))
-    print(json.dumps({"content": json.dumps(answer)}))  # semula would read a bare JSON object as its own answer format
+    print(json.dumps({"content": json.dumps(answer), "usage": {
+        "prompt_tokens": usage["input"] + usage["cache_write"] + usage["cache_read"],
+        "completion_tokens": usage["output"]}}))  # semula would read a bare JSON object as its own answer format
 
 
 try:
