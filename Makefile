@@ -100,6 +100,9 @@ vm-eval: build ## app eval suite on the VM (SUITE=suite-apps or suite-hard): fak
 vm-record: build ## replay the recorded Calculator run against a pinned semula image (make vm-record MODE=record to record anew)
 	testenv/vm_semula.sh $(or $(MODE),replay)
 
+vm-haiku: build ## first cut before paid runs: kilat in the VM with a Haiku subagent as the model via semula: make vm-haiku TASKS="h7 x4"
+	testenv/vm_haiku.sh "$(TASKS)"
+
 vm-matrix: build ## score models on the VM app suite, one boot: make vm-matrix MODELS="deepseek/deepseek-v4.1-flash-1214 qwen/qwen4-35b-a3b" REPEAT=3
 	REPEAT=$(or $(REPEAT),3) testenv/vm_matrix.sh $(MODELS)
 
@@ -147,4 +150,4 @@ app-video: build ## record the app story (task, steps, confirm dialog, Deny) as 
 win-eval: ## Windows suite on the VM: fake-model baseline 0/4, then oracle 4/4. make win-eval EXE=path/to/kilat.exe (from CI's kilat-windows artifact)
 	testenv/win_eval_check.sh $(EXE)
 
-.PHONY: bench-test bench-setup bench-capture bench bench-report help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-matrix vm-down vm-record win-up win-down win-eval app-demo app-window-check app-stop-check app-seethrough-check app-steer-check app-approve-check app-meter-check app-video
+.PHONY: bench-test bench-setup bench-capture bench bench-report help check deny hooks build package testenv-drag testenv-x11 testenv-build testenv-up testenv-down testenv-typing testenv-run testenv-eval testenv-gate testenv-keyring testenv-daemon vm-up vm-snapshot vm-eval vm-matrix vm-down vm-record vm-haiku win-up win-down win-eval app-demo app-window-check app-stop-check app-seethrough-check app-steer-check app-approve-check app-meter-check app-video
