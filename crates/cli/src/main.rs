@@ -259,6 +259,9 @@ fn describe(e: &Event) -> String {
             ..
         } => format!("{step:>2}. replied ({prompt_tokens} in / {completion_tokens} out)"),
         Event::Prompted { step, call, .. } => format!("{step:>2}. sent the {call} request"),
+        Event::Perceived { step, elements, .. } => {
+            format!("{step:>2}. saw {} elements", elements.len())
+        }
         Event::Verified { step, verdict } => format!("{step:>2}. safety check: {verdict}"),
         Event::Debrief { step, text } => format!("{step:>2}. debrief: {text}"),
         Event::Halted { step, halt } => match halt {
@@ -344,7 +347,7 @@ pub(crate) fn print_event(e: &Event) {
             let took = began.map_or(0.0, |t| t.elapsed().as_secs_f32());
             eprintln!("{}  [{took:.1}s, {tokens}]", describe(e));
         }
-        Event::Prompted { .. } => {} // trace only
+        Event::Prompted { .. } | Event::Perceived { .. } => {} // trace only
         _ => eprintln!("{}", describe(e)),
     }
 }

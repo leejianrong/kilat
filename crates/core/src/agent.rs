@@ -14,7 +14,7 @@ use tokio::sync::Notify;
 use crate::action::{Action, ActionError, Proposal, Risk, Step};
 use crate::computer::{Computer, ComputerError, Frame, InputAction};
 use crate::geometry::Scale;
-use crate::perceive::{element_action, render, render_map, Element, Perceiver};
+use crate::perceive::{element_action, render, render_map, Element, Perceiver, Raw};
 use crate::policy::{gate, Gate};
 use crate::provider::{Message, Part, Price, Provider, ProviderError, Role, UsageMeter, Verdict};
 
@@ -143,6 +143,13 @@ pub enum Event {
         step: u32,
         call: String,
         text: String,
+    },
+    /// What perception found on this step's frame: the merged elements as numbered, and the raw OCR and detector boxes.
+    Perceived {
+        step: u32,
+        elements: Vec<Element>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        raw: Option<Raw>,
     },
     /// The safety checker's answer for a low-risk action: `allow`, `confirm: why` or `error: why`.
     Verified {
@@ -448,11 +455,17 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
         }
         let mut listing = None;
         if let Some(p) = &live.perceiver {
-            elements = p.observe(&frame);
+            let raw;
+            (elements, raw) = p.observe_raw(&frame);
             for e in &mut elements {
                 next_id += 1;
                 e.id = next_id;
             }
+            observe(&Event::Perceived {
+                step,
+                elements: elements.clone(),
+                raw,
+            });
             let focus = focus_next.take().filter(|f| f != "all");
             listing = Some(if live.text_only {
                 render_map(
@@ -1199,6 +1212,31 @@ mod tests {
         )
         .await;
         (out, computer, events)
+    }
+
+    #[tokio::test]
+    async fn every_step_records_the_numbered_elements_it_was_given() {
+        let p = Scripted::new(vec![Ok(done())]);
+        let (_, _, events) = go_text_only(&p).await;
+        let seen: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Perceived {
+                    step,
+                    elements,
+                    raw,
+                } => Some((*step, elements, raw)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(seen.len(), 1);
+        let (step, elements, raw) = seen[0];
+        assert_eq!(step, 1);
+        assert_eq!(
+            elements.iter().map(|e| e.id).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        assert!(raw.is_none(), "the fake perceiver has no raw model output");
     }
 
     #[tokio::test]

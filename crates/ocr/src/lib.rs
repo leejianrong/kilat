@@ -12,7 +12,7 @@ mod models;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
-use kilat_core::perceive::{Element, Perceiver};
+use kilat_core::perceive::{Element, Perceiver, Raw, RawBox};
 use kilat_core::Frame;
 use ort::session::Session;
 use ort::value::Tensor;
@@ -190,15 +190,48 @@ impl Perceiver for SharedScreen {
     fn observe(&self, frame: &Frame) -> Vec<Element> {
         self.0.observe(frame)
     }
+
+    fn observe_raw(&self, frame: &Frame) -> (Vec<Element>, Option<Raw>) {
+        self.0.observe_raw(frame)
+    }
 }
 
 impl Perceiver for Screen {
     fn observe(&self, frame: &Frame) -> Vec<Element> {
+        self.observe_raw(frame).0
+    }
+
+    fn observe_raw(&self, frame: &Frame) -> (Vec<Element>, Option<Raw>) {
         let Ok(img) = decode_image(&frame.jpeg) else {
-            return Vec::new();
+            return (Vec::new(), None);
         };
+        let t = std::time::Instant::now();
         let texts = self.ocr.read(&img).unwrap_or_default();
+        let ocr_ms = t.elapsed().as_millis() as u64;
+        let t = std::time::Instant::now();
         let icons = self.detector.detect(&img).unwrap_or_default();
-        compose(&texts, &icons, img.width(), img.height())
+        let detect_ms = t.elapsed().as_millis() as u64;
+        let elements = compose(&texts, &icons, img.width(), img.height());
+        let raw = Raw {
+            ocr: texts
+                .iter()
+                .map(|b| RawBox {
+                    text: b.text.clone(),
+                    score: b.score,
+                    bounds: b.bounds,
+                })
+                .collect(),
+            detector: icons
+                .iter()
+                .map(|d| RawBox {
+                    text: String::new(),
+                    score: d.score,
+                    bounds: d.bounds,
+                })
+                .collect(),
+            ocr_ms,
+            detect_ms,
+        };
+        (elements, Some(raw))
     }
 }

@@ -105,6 +105,26 @@ button { font: inherit; color: inherit; }
 .check { color: var(--fail); font: 500 12px/1.4 var(--mono); }
 .none { padding: 24px; color: var(--mute); }
 
+/* perception */
+.layers { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.layers[hidden], .itabs[hidden] { display: none; }
+.layers .chip { cursor: pointer; display: inline-flex; gap: 5px; align-items: center; }
+.layers .chip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.layers .chip[aria-pressed="false"] { opacity: .5; background: none; color: inherit; border-color: var(--line); }
+.layers .chip[aria-pressed="true"] { background: var(--panel); color: var(--ink); border-color: var(--ink); }
+.itabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+.itab { border: 0; background: none; padding: 7px 10px; font: 600 12px/1 var(--display); letter-spacing: 0.04em; color: var(--mute); cursor: pointer; border-bottom: 2px solid transparent; }
+.itab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--bolt); }
+.insp.tabbed [data-pane] { display: none; } .insp.tabbed [data-pane].on { display: block; }
+.insp.tabbed [data-pane][hidden] { display: none; }
+.rows { max-height: 52vh; overflow-y: auto; font: 400 11px/1.5 var(--mono); padding: 6px; }
+.rows .r { display: grid; grid-template-columns: 34px minmax(0, 1fr) 44px; gap: 6px; padding: 2px 4px; border-radius: 4px; }
+.rows .r:hover { background: var(--well); }
+.rows .r b { font-weight: 500; color: var(--mute); } .rows .r span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rows .r em { font-style: normal; color: var(--mute); text-align: right; }
+.rows .r.low { opacity: .6; } .rows .r.drop span { text-decoration: line-through; }
+.input { max-height: 60vh; overflow: auto; }
+.ms { font: 500 11px/1 var(--mono); color: var(--mute); margin-left: auto; text-transform: none; letter-spacing: 0; }
+
 /* timeline */
 .time { grid-column: 1 / -1; padding: 10px 16px 14px; }
 .lanes { position: relative; display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 6px 10px; }
@@ -193,6 +213,7 @@ button { font: inherit; color: inherit; }
         <div class="tag"><span id="tagStep"></span><span id="tagTime"></span></div>
       </div>
     </div>
+    <div class="layers" id="layers" hidden aria-label="Layers"></div>
     <div class="say"><div class="intent" id="intent"></div><div class="chips" id="chips"></div></div>
     <div class="transport">
       <button class="tb" id="first" aria-label="First step">|&lt;</button>
@@ -205,12 +226,16 @@ button { font: inherit; color: inherit; }
     </div>
   </main>
 
-  <aside class="insp" aria-label="Step details">
-    <section><h2>Reply</h2><div class="box"><pre id="raw"></pre></div></section>
-    <section><h2>Reasoning</h2><div class="box"><div class="reasoning" id="reason"></div></div></section>
-    <section><h2>Safety</h2><div class="box" id="safety"></div></section>
-    <section><h2>Cost</h2><div class="box kv" id="cost"></div></section>
-    <section id="planSec" hidden><h2>Plan note</h2><div class="box" id="plan"></div></section>
+  <aside class="insp" id="insp" aria-label="Step details">
+    <div class="itabs" id="itabs" role="tablist" hidden></div>
+    <section data-pane="input"><h2>Model input <span class="ms" id="inMs"></span></h2><div class="box input"><pre id="inText"></pre></div></section>
+    <section data-pane="ocr"><h2>OCR lines <span class="ms" id="ocrMs"></span></h2><div class="box rows" id="ocrRows"></div></section>
+    <section data-pane="det"><h2>Detector boxes <span class="ms" id="detMs"></span></h2><div class="box rows" id="detRows"></div></section>
+    <section data-pane="reply"><h2>Reply</h2><div class="box"><pre id="raw"></pre></div></section>
+    <section data-pane="reply"><h2>Reasoning</h2><div class="box"><div class="reasoning" id="reason"></div></div></section>
+    <section data-pane="reply"><h2>Safety</h2><div class="box" id="safety"></div></section>
+    <section data-pane="reply"><h2>Cost</h2><div class="box kv" id="cost"></div></section>
+    <section id="planSec" data-pane="reply" hidden><h2>Plan note</h2><div class="box" id="plan"></div></section>
   </aside>
 
   <section class="time" aria-label="Timeline">
@@ -231,6 +256,7 @@ const el = (t, c, h) => { const e = document.createElement(t); if (c) e.classNam
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const short = (m) => String(m || "").split("/").pop();
 
+const P = {}; let curStep = null, curSeen = null, pane = "reply", layer = { screen: true, ocr: true, det: false, els: true, drop: false };
 let ALL = [], cur = null, steps = [], at = 1, follow = true, playing = false, speed = 1, timer = null, filter = "all";
 
 const ref = (s) => `${s.kind}/${encodeURIComponent(s.run)}/${s.id}`;
@@ -295,11 +321,40 @@ function actionText(s) {
   return String(k);
 }
 
+const LAYERS = [["screen", "Screen", "#888"], ["ocr", "OCR", "#2a4bd7"], ["det", "Detector", "#c27400"], ["els", "Elements", "#1d8a4b"], ["drop", "Dropped", "#c4361f"]];
+const key = (b) => b.join(",");
+function dropped(p) {
+  const used = new Set(p.elements.map((e) => key(e.bounds)));
+  return (p.raw?.detector || []).filter((d) => !used.has(key(d.bounds)));
+}
+function layerBar() {
+  const box = $("#layers"); box.hidden = !curSeen; if (!curSeen) return;
+  box.replaceChildren(...LAYERS.map(([k, name, col]) => {
+    const b = el("button", "chip", `<i style="background:${col}"></i>${name}`);
+    b.setAttribute("aria-pressed", layer[k]);
+    b.onclick = () => { layer[k] = !layer[k]; layerBar(); $("#img").style.opacity = layer.screen ? 1 : 0.12; overlay(curStep); };
+    return b;
+  }));
+}
+function boxes(o, add, u) {
+  const p = curSeen; if (!p) return;
+  const rect = (b, col, extra = {}) => add("rect", { x: b[0], y: b[1], width: b[2], height: b[3], fill: "none", stroke: col, "stroke-width": 1.5 * u, ...extra });
+  if (layer.ocr) (p.raw?.ocr || []).forEach((t) => rect(t.bounds, "#2a4bd7"));
+  if (layer.det) (p.raw?.detector || []).forEach((d) => rect(d.bounds, "#c27400", { "stroke-dasharray": `${4 * u} ${3 * u}` }));
+  if (layer.els) p.elements.forEach((e) => {
+    rect(e.bounds, "#1d8a4b", { "stroke-width": 2 * u });
+    const t = add("text", { x: e.bounds[0] + 2 * u, y: e.bounds[1] + 11 * u, fill: "#fff", stroke: "#1d8a4b", "stroke-width": 3 * u, "paint-order": "stroke", "font-size": 11 * u, "font-family": "monospace" });
+    t.textContent = e.id;
+  });
+  if (layer.drop) dropped(p).forEach((d) => rect(d.bounds, "#c4361f", { "stroke-dasharray": `${2 * u} ${3 * u}` }));
+}
+
 function overlay(s) {
   const a = s.args || {}, o = $("#ov"); o.replaceChildren();
   const ns = "http://www.w3.org/2000/svg", w = o.viewBox.baseVal.width;
-  const add = (t, at) => { const e = document.createElementNS(ns, t); for (const k in at) e.setAttribute(k, at[k]); o.append(e); };
+  const add = (t, at) => { const e = document.createElementNS(ns, t); for (const k in at) e.setAttribute(k, at[k]); o.append(e); return e; };
   const u = w / 1280;
+  boxes(o, add, u);
   if (s.act === "click" && a.x != null) {
     add("circle", { cx: a.x, cy: a.y, r: 30 * u, fill: "rgba(245,184,0,.25)", stroke: "#f5b800", "stroke-width": 4 * u });
     add("circle", { cx: a.x, cy: a.y, r: 5 * u, fill: "#f5b800" });
@@ -324,6 +379,7 @@ function draw() {
   const why = $("#check"); why.hidden = !(v === "fail" && cur.check); why.textContent = cur.check ? `Check failed: ${cur.check}` : "";
   const s = steps[at - 1];
   if (!s) { $("#img").removeAttribute("src"); lanes(); return; }
+  curStep = s; seen(s);
   const img = $("#img"); img.src = `/frame/${ref(cur)}/${s.n}`;
   img.onload = () => {
     $("#shot").style.setProperty("--ar", img.naturalWidth / img.naturalHeight);
@@ -354,6 +410,48 @@ function draw() {
   $("#liveBtn").setAttribute("aria-pressed", follow);
 }
 
+async function seen(s) {
+  const k = `${ref(cur)}/${s.n}`;
+  curSeen = s.seen ? P[k] || null : null; layerBar();
+  if (s.seen && !(k in P)) P[k] = await getJson(`/api/perceived/${k}`).catch(() => null);
+  if (steps[at - 1] !== s) return; // the playhead moved while this loaded
+  curSeen = s.seen ? P[k] || null : null;
+  layerBar(); panes(s); overlay(s);
+}
+
+function panes(s) {
+  const p = curSeen, tabs = $("#itabs"), insp = $("#insp");
+  insp.classList.toggle("tabbed", !!p); tabs.hidden = !p;
+  if (!p) { insp.querySelectorAll("[data-pane]").forEach((x) => x.classList.remove("on")); return; }
+  const names = [["input", "Model input"], ["ocr", "OCR"], ["det", "Detector"], ["reply", "Reply"]];
+  if (!names.some(([k]) => k === pane)) pane = "reply";
+  tabs.replaceChildren(...names.map(([k, n]) => {
+    const b = el("button", "itab"); b.textContent = n; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", k === pane);
+    b.onclick = () => { pane = k; panes(s); }; return b;
+  }));
+  insp.querySelectorAll("[data-pane]").forEach((x) => x.classList.toggle("on", x.dataset.pane === pane));
+  const ms = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + " s" : n + " ms");
+  $("#inText").textContent = s.input || "";
+  $("#inMs").textContent = `${p.elements.length} elements`;
+  const rows = (list, drop) => list.map((b) => {
+    const r = el("div", "r" + (b.score < 0.5 ? " low" : "") + (drop ? " drop" : ""), `<b></b><span></span><em>${b.score.toFixed(2)}</em>`);
+    r.querySelector("b").textContent = b.n ?? ""; r.querySelector("span").textContent = b.text || `${b.bounds[2]}×${b.bounds[3]} at ${b.bounds[0]},${b.bounds[1]}`;
+    r.title = `${b.bounds[0]},${b.bounds[1]} ${b.bounds[2]}×${b.bounds[3]}`;
+    r.onmouseenter = () => hl(b.bounds); r.onmouseleave = () => overlay(s); return r;
+  });
+  const drops = new Set(dropped(p).map((d) => key(d.bounds)));
+  $("#ocrMs").textContent = p.raw ? ms(p.raw.ocr_ms) : "";
+  $("#detMs").textContent = p.raw ? ms(p.raw.detect_ms) : "";
+  $("#ocrRows").replaceChildren(...rows((p.raw?.ocr || []).map((t, i) => ({ ...t, n: i + 1 }))));
+  const dets = (p.raw?.detector || []).map((d, i) => ({ ...d, n: i + 1 })).sort((a, b) => b.score - a.score);
+  $("#detRows").replaceChildren(...dets.map((d) => rows([d], drops.has(key(d.bounds)))[0]));
+}
+function hl(b) {
+  const o = $("#ov"), u = o.viewBox.baseVal.width / 1280, e = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  for (const [k, v] of Object.entries({ x: b[0] - 3 * u, y: b[1] - 3 * u, width: b[2] + 6 * u, height: b[3] + 6 * u, fill: "rgba(245,184,0,.25)", stroke: "#f5b800", "stroke-width": 3 * u })) e.setAttribute(k, v);
+  o.append(e);
+}
+
 function lanes() {
   const N = steps.length, box = $("#lanes"); box.replaceChildren();
   if (!N) return;
@@ -367,13 +465,15 @@ function lanes() {
     c.onclick = () => { at = i; follow = !!cur.live && i === N; stop(); draw(); };
     ln.append(c);
   };
-  const f = mk("Frames", "frames"), t = mk("Time", "bars"), k = mk("Tokens", "bars"), c = mk("Screen", "bars", "change"), e = mk("Events", "ev");
+  const f = mk("Frames", "frames"), t = mk("Time", "bars"), k = mk("Tokens", "bars"), c = mk("Screen", "bars", "change");
+  const maxS = Math.max(...steps.map((s) => s.seen?.ms || 0), 0), pl = maxS ? mk("Perceive", "bars") : null, e = mk("Events", "ev");
   steps.forEach((s, j) => {
     const i = j + 1, dt = s.t - (steps[j - 1]?.t || 0);
     cell(f, i, `<img src="/frame/${ref(cur)}/${s.n}" alt="" loading="lazy">`);
     cell(t, i, `<div class="bar" style="height:${Math.max(6, dt / maxT * 100)}%"></div>`);
     cell(k, i, `<div class="bar tk" style="height:${Math.max(6, (s.ptok || 0) / maxP * 100)}%"><i style="height:${Math.min(100, (s.ctok || 0) / (s.ptok || 1) * 800)}%"></i></div>`);
     cell(c, i, s.change == null ? `<div class="bar none"></div>` : s.change === 0 ? `<div class="bar flat"></div>` : `<div class="bar ch" style="height:${Math.min(100, Math.max(8, s.change * 1.6))}%"></div>`);
+    if (pl) cell(pl, i, s.seen ? `<div class="bar" style="height:${Math.max(6, s.seen.ms / maxS * 100)}%;background:var(--focus)" title="${s.seen.ms} ms, ${s.seen.elements} elements"></div>` : `<div class="bar none"></div>`);
     const m = [];
     if (s.verdict) m.push(`<span class="mk ${s.verdict === "allow" ? "allow" : "hold"}">${s.verdict === "allow" ? "●" : "▲"}</span>`);
     if (s.held) m.push(`<span class="mk hold">▲</span>`);
