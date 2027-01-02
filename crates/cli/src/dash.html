@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 Kilat contributors; SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kilat runs</title>
+<style>
+/* layout idea: a flight recorder. Run list left, the screen the agent saw in the middle, the step's numbers on the right,
+   and one timeline underneath whose playhead is the only thing that moves. Live is the playhead pinned to the newest step. */
+:root {
+  --paper: #e9eeed; --panel: #f7f9f8; --ink: #0d2430; --mute: #597078; --line: #cbd6d6; --well: #dde5e4;
+  --bolt: #f5b800; --pass: #1d8a4b; --fail: #c4361f; --held: #c27400; --focus: #2a4bd7;
+  --display: "Segoe UI", system-ui, sans-serif;
+  --body: "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0a1418; --panel: #111d23; --ink: #e4edef; --mute: #8aa2a9; --line: #223840; --well: #16262d;
+    --pass: #4cc582; --fail: #ff7a63; --held: #f2a740; --focus: #8ea2ff; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0a1418; --panel: #111d23; --ink: #e4edef; --mute: #8aa2a9; --line: #223840; --well: #16262d;
+  --pass: #4cc582; --fail: #ff7a63; --held: #f2a740; --focus: #8ea2ff; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 14px/1.45 var(--body); }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mono { font-family: var(--mono); font-size: 12px; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+.app { height: 100%; display: grid; grid-template-columns: 264px minmax(0, 1fr) 340px; grid-template-rows: 48px minmax(0, 1fr) auto; gap: 1px; background: var(--line); }
+.app > * { background: var(--paper); min-width: 0; }
+
+/* top bar */
+.top { grid-column: 1 / -1; display: flex; align-items: center; gap: 20px; padding: 0 16px; }
+.mark { font: 700 20px/1 var(--display); letter-spacing: 0.02em; display: flex; align-items: center; gap: 8px; }
+.mark svg { width: 16px; height: 20px; }
+.tabs { display: flex; gap: 4px; }
+.tab { border: 0; background: none; padding: 8px 12px; border-radius: 6px; font: 600 13px/1 var(--display); letter-spacing: 0.03em; color: var(--mute); cursor: pointer; }
+.tab[aria-selected="true"] { background: var(--ink); color: var(--paper); }
+.top .sp { flex: 1; }
+.ver { font: 500 12px/1 var(--mono); padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); }
+
+/* rail */
+.rail { overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 14px; }
+.rail h2 { margin: 0 0 6px; font: 600 12px/1 var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { font: 500 11px/1 var(--mono); padding: 5px 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.runs { display: flex; flex-direction: column; gap: 4px; }
+.run { display: grid; grid-template-columns: 14px 1fr auto; gap: 2px 8px; padding: 8px 9px; border: 1px solid transparent; border-radius: 8px; cursor: pointer; background: none; text-align: left; width: 100%; }
+.run:hover { background: var(--panel); }
+.run[aria-current="true"] { background: var(--panel); border-color: var(--ink); }
+.run .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run .m { grid-column: 2 / -1; color: var(--mute); font: 400 11px/1.3 var(--mono); }
+.run .r { font: 500 11px/1.6 var(--mono); color: var(--mute); }
+.dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: var(--mute); }
+.dot.pass { background: var(--pass); } .dot.fail { background: var(--fail); } .dot.held { background: var(--held); }
+.dot.live { background: var(--bolt); box-shadow: 0 0 0 0 var(--bolt); animation: pulse 1.6s infinite; }
+@keyframes pulse { 70% { box-shadow: 0 0 0 7px rgba(245,184,0,0); } 100% { box-shadow: 0 0 0 0 rgba(245,184,0,0); } }
+
+/* stage */
+.stage { display: flex; flex-direction: column; padding: 14px 16px; gap: 10px; min-height: 0; overflow: hidden; }
+.head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.head h1 { margin: 0; font: 700 22px/1.1 var(--display); letter-spacing: 0.01em; }
+.head .sub { color: var(--mute); font: 400 12px/1.3 var(--mono); }
+.pill { font: 600 11px/1 var(--mono); padding: 5px 8px; border-radius: 4px; letter-spacing: 0.04em; border: 1.5px solid currentColor; }
+.pill.pass { color: var(--pass); } .pill.fail { color: var(--fail); } .pill.live { color: var(--ink); background: var(--bolt); border-color: var(--bolt); } .pill.held { color: var(--held); }
+.task { color: var(--mute); max-width: 90ch; }
+.screenwrap { position: relative; flex: 1; min-height: 120px; container-type: size; display: grid; place-items: center; background: var(--well); border-radius: 10px; overflow: hidden; }
+.shot { position: relative; aspect-ratio: var(--ar, 1.6); width: min(100cqw, calc(100cqh * var(--ar, 1.6))); }
+.shot img { width: 100%; height: 100%; display: block; object-fit: contain; background: #000; border-radius: 4px; }
+.shot svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.tag { position: absolute; left: 8px; top: 8px; display: flex; gap: 6px; }
+.tag span { background: rgba(13,36,48,.86); color: #fff; font: 500 11px/1 var(--mono); padding: 5px 7px; border-radius: 4px; }
+.say { display: flex; flex-direction: column; gap: 8px; }
+.say .intent { font: 600 16px/1.3 var(--display); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.say .chips .chip { cursor: default; }
+.chip.ell { max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip.allow { border-color: var(--pass); color: var(--pass); } .chip.hold { border-color: var(--held); color: var(--held); }
+.transport { display: flex; align-items: center; gap: 8px; }
+.tb { width: 32px; height: 30px; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; cursor: pointer; font: 600 13px/1 var(--mono); }
+.tb.go { background: var(--ink); color: var(--paper); width: 44px; }
+.tb[aria-pressed="true"] { background: var(--bolt); border-color: var(--bolt); color: #0d2430; }
+.speed { font: 500 12px/1 var(--mono); }
+.livebtn { margin-left: auto; padding: 7px 10px; border-radius: 6px; border: 1.5px solid var(--bolt); background: none; cursor: pointer; font: 600 12px/1 var(--display); letter-spacing: 0.05em; }
+.livebtn[aria-pressed="true"] { background: var(--bolt); color: #0d2430; }
+
+/* inspector */
+.insp { overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+.insp h2 { margin: 0 0 6px; font: 600 12px/1 var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); display: flex; align-items: center; gap: 6px; }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.box pre { margin: 0; font: 400 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; }
+.reasoning { max-height: 210px; overflow-y: auto; font-size: 13px; color: var(--ink); white-space: pre-wrap; }
+.kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.kv div { display: flex; flex-direction: column; }
+.kv b { font: 600 20px/1.1 var(--display); font-variant-numeric: tabular-nums; }
+.kv span { font: 400 11px/1.3 var(--mono); color: var(--mute); }
+.empty { color: var(--mute); font-style: italic; }
+.none { padding: 24px; color: var(--mute); }
+
+/* timeline */
+.time { grid-column: 1 / -1; padding: 10px 16px 14px; }
+.lanes { position: relative; display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 6px 10px; }
+.lab { font: 600 11px/1 var(--display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--mute); display: flex; align-items: center; gap: 5px; height: 100%; }
+.lane { position: relative; display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 2px; align-items: end; cursor: pointer; }
+.lane.frames { height: 44px; align-items: stretch; }
+.lane.bars { height: 34px; }
+.lane.ev { height: 20px; align-items: center; }
+.lane .c { position: relative; height: 100%; display: flex; align-items: flex-end; justify-content: center; min-width: 0; }
+.lane .c.future { background: repeating-linear-gradient(45deg, transparent 0 4px, var(--well) 4px 6px); border-radius: 2px; }
+.lane .c.on { background: color-mix(in srgb, var(--bolt) 28%, transparent); border-radius: 2px; }
+.lane img { width: 100%; height: 100%; object-fit: cover; border-radius: 2px; display: block; opacity: .9; }
+.lane .c.on img { outline: 2px solid var(--bolt); outline-offset: -1px; opacity: 1; }
+.bar { width: 100%; background: var(--ink); border-radius: 2px 2px 0 0; min-height: 2px; opacity: .78; }
+.bar.tk { background: var(--mute); position: relative; }
+.bar.tk i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--ink); display: block; min-height: 1px; }
+.bar.ch { background: var(--focus); }
+.bar.none { background: none; border-top: 2px dotted var(--mute); min-height: 0; height: 0; opacity: 1; align-self: flex-end; }
+.bar.flat { background: var(--mute); height: 2px; }
+.mk { font: 600 10px/1 var(--mono); }
+.mk.allow { color: var(--pass); } .mk.hold { color: var(--held); } .mk.then { color: var(--focus); } .mk.nudge { color: var(--held); } .mk.zoom { color: var(--focus); }
+.mk.end { color: var(--pass); } .mk.endfail { color: var(--fail); }
+.playhead { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--bolt); pointer-events: none; box-shadow: 0 0 0 1px rgba(13,36,48,.25); }
+.axis { font: 400 10px/1 var(--mono); color: var(--mute); display: flex; justify-content: space-between; margin-top: 4px; }
+
+.info { width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--mute); background: none; font: 600 10px/1 var(--mono); color: var(--mute); cursor: pointer; padding: 0; flex: none; }
+.pop { position: fixed; z-index: 5; width: 270px; background: var(--ink); color: var(--paper); border-radius: 8px; padding: 10px 12px; font: 400 12px/1.45 var(--body); box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+.pop b { font-family: var(--mono); font-weight: 500; }
+.pop[hidden] { display: none; }
+
+/* compare */
+.compare { grid-column: 2 / 4; grid-row: 2 / 4; padding: 16px 20px; overflow: auto; display: none; flex-direction: column; gap: 16px; }
+.app[data-view="compare"] .compare { display: flex; }
+.app[data-view="compare"] .stage, .app[data-view="compare"] .insp, .app[data-view="compare"] .time { display: none; }
+.compare h1 { margin: 0; font: 700 22px/1.1 var(--display); }
+.mx { border-collapse: separate; border-spacing: 0; width: 100%; max-width: 900px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.mx th, .mx td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.mx tr:last-child td { border-bottom: 0; }
+.mx th { font: 600 12px/1.3 var(--display); letter-spacing: 0.05em; background: var(--well); }
+.mx th small { display: block; font: 400 11px/1.3 var(--mono); color: var(--mute); letter-spacing: 0; }
+.cellr { display: flex; align-items: center; gap: 8px; cursor: pointer; border: 0; background: none; padding: 0; }
+.cellr:hover .num { text-decoration: underline; }
+.pend { background: repeating-linear-gradient(45deg, transparent 0 5px, var(--well) 5px 8px); color: var(--mute); }
+.delta { font: 600 13px/1 var(--mono); }
+.delta.good { color: var(--pass); } .delta.bad { color: var(--fail); }
+.sum td { font-weight: 600; background: var(--well); }
+
+@media (max-width: 1100px) {
+  html, body { height: auto; }
+  .app { height: auto; grid-template-columns: 1fr; grid-template-rows: auto; }
+  .stage { height: 70vh; }
+  .rail { max-height: 260px; }
+  .compare { grid-column: 1; grid-row: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .dot.live { animation: none; } }
+</style>
+</head>
+<body>
+<div class="app" id="app" data-view="runs">
+  <header class="top">
+    <div class="mark"><svg viewBox="0 0 16 20" aria-hidden="true"><path d="M10 0 1 11h6l-2 9 10-12H9z" fill="#f5b800" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>kilat</div>
+    <div class="tabs" role="tablist" aria-label="View">
+      <button class="tab" role="tab" aria-selected="true" data-v="runs">Runs</button>
+      <button class="tab" role="tab" aria-selected="false" data-v="compare">Compare</button>
+    </div>
+    <div class="sp"></div>
+  </header>
+
+  <aside class="rail" aria-label="Runs">
+    <div>
+      <h2>Filter</h2>
+      <div class="chips" id="filters"></div>
+    </div>
+    <div><h2>Live</h2><div class="runs" id="liveList"></div></div>
+    <div><h2>Finished</h2><div class="runs" id="doneList"></div></div>
+  </aside>
+
+  <main class="stage" id="stage" aria-live="off">
+    <div class="head"><h1 id="title"></h1><span class="pill" id="outcome"></span><span class="sub" id="sub"></span></div>
+    <div class="task" id="task"></div>
+    <div class="screenwrap">
+      <div class="shot" id="shot">
+        <img id="img" alt="Screenshot the agent saw at this step">
+        <svg id="ov" viewBox="0 0 1280 800" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div class="tag"><span id="tagStep"></span><span id="tagTime"></span></div>
+      </div>
+    </div>
+    <div class="say"><div class="intent" id="intent"></div><div class="chips" id="chips"></div></div>
+    <div class="transport">
+      <button class="tb" id="first" aria-label="First step">|&lt;</button>
+      <button class="tb" id="prev" aria-label="Previous step">&lt;</button>
+      <button class="tb go" id="play" aria-label="Play">&gt;</button>
+      <button class="tb" id="next" aria-label="Next step">&gt;</button>
+      <button class="tb" id="last" aria-label="Last step">&gt;|</button>
+      <button class="tb speed" id="speed" aria-label="Speed">1x</button>
+      <button class="livebtn" id="liveBtn" aria-pressed="true">LIVE</button>
+    </div>
+  </main>
+
+  <aside class="insp" aria-label="Step details">
+    <section><h2>Reply</h2><div class="box"><pre id="raw"></pre></div></section>
+    <section><h2>Reasoning</h2><div class="box"><div class="reasoning" id="reason"></div></div></section>
+    <section><h2>Safety</h2><div class="box" id="safety"></div></section>
+    <section><h2>Cost</h2><div class="box kv" id="cost"></div></section>
+    <section id="planSec" hidden><h2>Plan note</h2><div class="box" id="plan"></div></section>
+  </aside>
+
+  <section class="time" aria-label="Timeline">
+    <div class="lanes" id="lanes"></div>
+    <div class="axis"><span>0 s</span><span id="axisEnd"></span></div>
+  </section>
+
+  <section class="compare" aria-label="Compare versions">
+    <h1>Versions</h1>
+    <table class="mx" id="mx"></table>
+  </section>
+</div>
+<div class="pop" id="pop" role="dialog" aria-label="About this lane" hidden></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const short = (m) => String(m || "").split("/").pop();
+
+let ALL = [], cur = null, steps = [], at = 1, follow = true, playing = false, speed = 1, timer = null, filter = "all";
+
+const ref = (s) => `${s.kind}/${encodeURIComponent(s.run)}/${s.id}`;
+const fmt = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+const verdictOf = (s) => s.live ? "live" : s.passed === true ? "pass" : s.passed === false ? "fail" : (s.halt && s.halt.halt === "done" ? "pass" : "fail");
+const outcomeText = (s) => s.live ? "LIVE" : s.passed === true ? "PASS" : s.passed === false ? (s.class || "FAIL").toUpperCase() : ((s.halt && s.halt.halt) || "ENDED").replace(/_/g, " ").toUpperCase();
+
+function flat(runs) {
+  return runs.flatMap((r) => r.sessions.map((s) => ({ ...s, kind: r.kind, run: r.name }))).sort((a, b) => (b.started_ms || 0) - (a.started_ms || 0));
+}
+function shown(list) {
+  if (filter === "all") return list;
+  if (filter === "failed") return list.filter((s) => !s.live && verdictOf(s) === "fail");
+  return list.filter((s) => [s.model, s.version, s.kind].some((x) => String(x).includes(filter)));
+}
+
+function filters() {
+  const words = new Set(["all", "failed"]);
+  ALL.forEach((s) => { words.add(s.kind); words.add(short(s.model)); words.add(String(s.version).replace(/-\d+-g[0-9a-f]+(-dirty)?$/, "")); });
+  const f = $("#filters"); f.replaceChildren();
+  [...words].slice(0, 14).forEach((w) => {
+    const b = el("button", "chip"); b.textContent = w; b.setAttribute("aria-pressed", w === filter);
+    b.onclick = () => { filter = w; filters(); rail(); };
+    f.append(b);
+  });
+}
+
+function rail() {
+  const row = (s) => {
+    const b = el("button", "run", `<span class="dot ${verdictOf(s)}"></span><span class="t"></span><span class="r">${s.live ? `<b>${s.steps}</b>` : fmt(s.seconds)}</span><span class="m"></span>`);
+    b.querySelector(".t").textContent = s.task_id || s.task;
+    b.querySelector(".m").textContent = `${short(s.model)} · ${String(s.version).replace(/-g[0-9a-f]+(-dirty)?$/, "")} · ${s.steps} steps`;
+    b.title = s.task;
+    b.setAttribute("aria-current", !!cur && ref(cur) === ref(s));
+    b.onclick = () => open(s);
+    return b;
+  };
+  const list = shown(ALL);
+  $("#liveList").replaceChildren(...list.filter((s) => s.live).map(row));
+  $("#doneList").replaceChildren(...list.filter((s) => !s.live).slice(0, 80).map(row));
+  if (!ALL.length) $("#doneList").replaceChildren(el("div", "none", "No runs yet. Start one with <code>make vm-haiku</code>."));
+}
+
+async function getJson(u) { const r = await fetch(u); if (!r.ok) throw new Error(u); return r.json(); }
+
+async function open(s) {
+  stop(); cur = s; at = 1; follow = !!s.live;
+  steps = await getJson(`/api/session/${ref(s)}`).catch(() => []);
+  if (follow) at = steps.length;
+  rail(); draw();
+}
+
+function actionText(s) {
+  const a = s.args || {}, k = s.act;
+  if (k === "click") return `${a.double ? "double-click" : "click"} (${a.x}, ${a.y})`;
+  if (k === "drag") return `drag (${a.from_x}, ${a.from_y}) to (${a.to_x}, ${a.to_y})`;
+  if (k === "type") return `type "${String(a.text).slice(0, 28)}${String(a.text).length > 28 ? "…" : ""}"`;
+  if (k === "key") return `key ${a.keys}`;
+  if (k === "scroll") return `scroll ${a.steps} at (${a.x}, ${a.y})`;
+  if (k === "wait") return `wait ${a.ms} ms`;
+  if (k === "zoom") return `zoom ${a.w}×${a.h} at (${a.x}, ${a.y})`;
+  return String(k);
+}
+
+function overlay(s) {
+  const a = s.args || {}, o = $("#ov"); o.replaceChildren();
+  const ns = "http://www.w3.org/2000/svg", w = o.viewBox.baseVal.width;
+  const add = (t, at) => { const e = document.createElementNS(ns, t); for (const k in at) e.setAttribute(k, at[k]); o.append(e); };
+  const u = w / 1280;
+  if (s.act === "click" && a.x != null) {
+    add("circle", { cx: a.x, cy: a.y, r: 30 * u, fill: "rgba(245,184,0,.25)", stroke: "#f5b800", "stroke-width": 4 * u });
+    add("circle", { cx: a.x, cy: a.y, r: 5 * u, fill: "#f5b800" });
+  } else if (s.act === "drag") {
+    add("line", { x1: a.from_x, y1: a.from_y, x2: a.to_x, y2: a.to_y, stroke: "#f5b800", "stroke-width": 5 * u, "stroke-dasharray": `${14 * u} ${8 * u}` });
+    add("circle", { cx: a.to_x, cy: a.to_y, r: 9 * u, fill: "#f5b800" });
+  } else if (s.act === "zoom") {
+    add("rect", { x: a.x, y: a.y, width: a.w, height: a.h, fill: "none", stroke: "#f5b800", "stroke-width": 4 * u, "stroke-dasharray": `${12 * u} ${6 * u}` });
+  } else if (s.act === "scroll" && a.x != null) {
+    add("path", { d: `M${a.x} ${a.y - 40 * u} L${a.x} ${a.y + 40 * u}`, stroke: "#f5b800", "stroke-width": 6 * u });
+  }
+}
+
+function draw() {
+  if (!cur) { $("#title").textContent = "No run selected"; return; }
+  const n = steps.length; at = Math.min(Math.max(at, 1), Math.max(n, 1));
+  $("#title").textContent = cur.task_id || cur.task;
+  $("#task").textContent = cur.task;
+  const out = $("#outcome"), v = verdictOf(cur);
+  out.className = "pill " + (v === "live" ? "live" : v === "pass" ? "pass" : "fail"); out.textContent = outcomeText(cur);
+  $("#sub").textContent = `${cur.model} · ${cur.version}`;
+  const s = steps[at - 1];
+  if (!s) { $("#img").removeAttribute("src"); lanes(); return; }
+  const img = $("#img"); img.src = `/frame/${ref(cur)}/${at}`;
+  img.onload = () => {
+    $("#shot").style.setProperty("--ar", img.naturalWidth / img.naturalHeight);
+    $("#ov").setAttribute("viewBox", `0 0 ${img.naturalWidth} ${img.naturalHeight}`); overlay(s);
+  };
+  $("#tagStep").textContent = `step ${at} of ${n}`;
+  $("#tagTime").textContent = `${(s.t / 1000).toFixed(1)} s`;
+  $("#intent").textContent = s.intent || "";
+  const chips = $("#chips"); chips.replaceChildren();
+  const chip = (t, c) => { const e = el("span", "chip " + (c || "")); e.textContent = t; chips.append(e); };
+  chip(actionText(s));
+  if (s.change != null) chip(s.change === 0 ? "no change" : `${s.change}% changed`);
+  if (s.then) chip(`+${s.then} batched`);
+  if (s.nudge) chip("nudged", "hold");
+  if (s.verdict) chip(s.verdict.slice(0, 60), "ell " + (s.verdict === "allow" ? "allow" : "hold"));
+  if (s.held) chip("held: " + s.held, "hold");
+  if (s.invalid) chip("unusable reply", "hold");
+  let pretty = s.raw; try { pretty = JSON.stringify(JSON.parse(s.raw), null, 1); } catch (e) {}
+  $("#raw").textContent = pretty;
+  $("#reason").innerHTML = s.reasoning ? esc(s.reasoning) : `<span class="empty">none returned</span>`;
+  $("#safety").innerHTML = s.verdict || s.held ? `<span class="chip ${s.verdict === "allow" ? "allow" : "hold"}">${esc(s.verdict || "held: " + s.held)}</span>` : `<span class="empty">not checked · risk ${esc(s.risk || "none")}</span>`;
+  const dt = s.t - (steps[at - 2] ? steps[at - 2].t : 0);
+  const cumIn = steps.slice(0, at).reduce((a, x) => a + (x.ptok || 0), 0), cumOut = steps.slice(0, at).reduce((a, x) => a + (x.ctok || 0), 0);
+  $("#cost").innerHTML = `<div><b>${(dt / 1000).toFixed(1)}s</b><span>this step</span></div><div><b>${((s.ptok || 0) / 1000).toFixed(1)}k</b><span>in</span></div><div><b>${s.ctok || 0}</b><span>out</span></div><div><b>${(cumIn / 1000).toFixed(0)}k</b><span>in, run</span></div><div><b>${(cumOut / 1000).toFixed(1)}k</b><span>out, run</span></div><div><b>${(s.t / 1000).toFixed(0)}s</b><span>elapsed</span></div>`;
+  $("#planSec").hidden = !s.plan; if (s.plan) $("#plan").textContent = s.plan;
+  lanes();
+  $("#play").textContent = playing ? "||" : ">";
+  $("#liveBtn").setAttribute("aria-pressed", follow);
+}
+
+function lanes() {
+  const N = steps.length, box = $("#lanes"); box.replaceChildren();
+  if (!N) return;
+  const maxT = Math.max(...steps.map((s, i) => s.t - (steps[i - 1]?.t || 0)), 1), maxP = Math.max(...steps.map((s) => s.ptok || 0), 1);
+  const mk = (label, cls, info) => {
+    const l = el("div", "lab", label + (info ? ` <button class="info" data-info="${info}" aria-label="About ${label}">i</button>` : ""));
+    const ln = el("div", "lane " + cls); ln.style.setProperty("--n", N); box.append(l, ln); return ln;
+  };
+  const cell = (ln, i, inner) => {
+    const c = el("div", "c" + (i === at ? " on" : ""), inner);
+    c.onclick = () => { at = i; follow = !!cur.live && i === N; stop(); draw(); };
+    ln.append(c);
+  };
+  const f = mk("Frames", "frames"), t = mk("Time", "bars"), k = mk("Tokens", "bars"), c = mk("Screen", "bars", "change"), e = mk("Events", "ev");
+  steps.forEach((s, j) => {
+    const i = j + 1, dt = s.t - (steps[j - 1]?.t || 0);
+    cell(f, i, `<img src="/frame/${ref(cur)}/${i}" alt="" loading="lazy">`);
+    cell(t, i, `<div class="bar" style="height:${Math.max(6, dt / maxT * 100)}%"></div>`);
+    cell(k, i, `<div class="bar tk" style="height:${Math.max(6, (s.ptok || 0) / maxP * 100)}%"><i style="height:${Math.min(100, (s.ctok || 0) / (s.ptok || 1) * 800)}%"></i></div>`);
+    cell(c, i, s.change == null ? `<div class="bar none"></div>` : s.change === 0 ? `<div class="bar flat"></div>` : `<div class="bar ch" style="height:${Math.min(100, Math.max(8, s.change * 1.6))}%"></div>`);
+    const m = [];
+    if (s.verdict) m.push(`<span class="mk ${s.verdict === "allow" ? "allow" : "hold"}">${s.verdict === "allow" ? "●" : "▲"}</span>`);
+    if (s.held) m.push(`<span class="mk hold">▲</span>`);
+    if (s.then) m.push(`<span class="mk then">+${s.then}</span>`);
+    if (s.nudge) m.push(`<span class="mk nudge">!</span>`);
+    if (s.act === "zoom") m.push(`<span class="mk zoom">◱</span>`);
+    if (s.act === "done") m.push(`<span class="mk end">✓</span>`);
+    cell(e, i, m.join(""));
+  });
+  const ph = el("div", "playhead"); ph.style.left = `calc(94px + (100% - 94px) * ${(at - 0.5) / N})`;
+  box.append(ph);
+  $("#axisEnd").textContent = `${(steps[N - 1].t / 1000).toFixed(0)} s`;
+  box.querySelectorAll(".info").forEach((b) => (b.onclick = (ev) => pop(ev.currentTarget)));
+}
+
+const INFO = { change: "<b>Screen</b> is the share of the screen that changed after the step's action, measured on two screenshots. Dotted means the build that made this run did not record it." };
+function pop(btn) {
+  const p = $("#pop"), r = btn.getBoundingClientRect();
+  p.innerHTML = INFO[btn.dataset.info]; p.hidden = false;
+  p.style.left = Math.min(window.innerWidth - 300, r.right + 10) + "px"; p.style.top = Math.max(8, r.top - 70) + "px";
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") $("#pop").hidden = true;
+  if (e.key === "ArrowRight") step(1);
+  if (e.key === "ArrowLeft") step(-1);
+  if (e.key === " " && !e.target.closest("button")) { e.preventDefault(); toggle(); }
+});
+document.addEventListener("click", (e) => { if (!e.target.closest(".info, .pop")) $("#pop").hidden = true; });
+
+function step(d) { stop(); at += d; follow = !!cur?.live && at >= steps.length; draw(); }
+function stop() { playing = false; clearInterval(timer); }
+function toggle() {
+  if (playing) { stop(); draw(); return; }
+  playing = true; follow = false; if (at >= steps.length) at = 1;
+  timer = setInterval(() => { if (at >= steps.length) { stop(); draw(); return; } at++; draw(); }, 900 / speed);
+  draw();
+}
+$("#first").onclick = () => { stop(); at = 1; follow = false; draw(); };
+$("#last").onclick = () => { stop(); at = steps.length; follow = !!cur?.live; draw(); };
+$("#prev").onclick = () => step(-1); $("#next").onclick = () => step(1); $("#play").onclick = toggle;
+$("#speed").onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; $("#speed").textContent = speed + "x"; if (playing) { stop(); toggle(); } };
+$("#liveBtn").onclick = () => { const l = ALL.find((s) => s.live); if (l && (!cur || ref(l) !== ref(cur))) open(l); else { follow = true; at = steps.length; stop(); draw(); } };
+document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => {
+  document.querySelectorAll(".tab").forEach((x) => x.setAttribute("aria-selected", x === t));
+  $("#app").dataset.view = t.dataset.v; $("#pop").hidden = true;
+  if (t.dataset.v === "compare") compare();
+}));
+
+/* compare: a column per version+model with results, a row per task, the newest session in each cell */
+function compare() {
+  const rows = ALL.filter((s) => s.task_id && !s.live);
+  const cols = [];
+  for (const s of rows) { const k = `${s.version}|${s.model}`; if (!cols.includes(k)) cols.push(k); }
+  const use = cols.slice(0, 4).reverse();
+  const tasks = [...new Set(rows.map((s) => s.task_id))].sort();
+  const cellFor = (task, k) => rows.find((s) => s.task_id === task && `${s.version}|${s.model}` === k);
+  const mkc = (s) => !s ? `<span class="num">–</span>` : `<button class="cellr" data-ref="${esc(ref(s))}"><span class="dot ${verdictOf(s)}"></span><span class="num">${s.passed ? s.steps + " steps" : esc(s.class || "fail")}</span></button>`;
+  const head = use.map((k) => { const [v, m] = k.split("|"); return `<th>${esc(v.replace(/-g[0-9a-f]+(-dirty)?$/, ""))}<small>${esc(short(m))}</small></th>`; }).join("");
+  const last = use.length - 1;
+  const body = tasks.map((t) => {
+    const c = use.map((k) => cellFor(t, k)), a = c[last - 1], b = c[last];
+    let d = "", cls = "";
+    if (a && b) {
+      if (!a.passed && b.passed) { d = "fixed"; cls = "good"; }
+      else if (a.passed && !b.passed) { d = "broke"; cls = "bad"; }
+      else if (a.passed && b.passed) { const x = b.steps - a.steps; d = (x > 0 ? "+" : "") + x; cls = x < 0 ? "good" : x > 0 ? "bad" : ""; }
+    }
+    return `<tr><td>${esc(t)}</td>${c.map((s) => `<td class="${s ? "" : "pend"}">${mkc(s)}</td>`).join("")}<td class="delta ${cls}">${d}</td></tr>`;
+  }).join("");
+  const sums = use.map((k) => { const cs = tasks.map((t) => cellFor(t, k)).filter(Boolean); return `<td class="num">${cs.filter((s) => s.passed).length} / ${cs.length}</td>`; }).join("");
+  $("#mx").innerHTML = use.length ? `<thead><tr><th>Task</th>${head}<th>Steps</th></tr></thead><tbody>${body}<tr class="sum"><td>Passed</td>${sums}<td></td></tr></tbody>` : `<tbody><tr><td class="none">No finished runs with results yet.</td></tr></tbody>`;
+  $("#mx").querySelectorAll(".cellr").forEach((b) => (b.onclick = () => {
+    const s = ALL.find((x) => ref(x) === b.dataset.ref); document.querySelector('.tab[data-v="runs"]').click(); open(s);
+  }));
+}
+
+async function refresh() {
+  try { ALL = flat(await getJson("/api/runs")); } catch (e) { return; }
+  filters(); rail();
+  if (!cur) { const first = ALL.find((s) => s.live) || ALL[0]; if (first) await open(first); return; }
+  const now = ALL.find((s) => ref(s) === ref(cur));
+  if (now && (now.live || cur.live)) {
+    cur = now; steps = await getJson(`/api/session/${ref(now)}`).catch(() => steps);
+    if (follow) at = steps.length;
+    draw();
+  }
+}
+refresh(); setInterval(refresh, 2500);
+</script>
+</body>
+</html>
