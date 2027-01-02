@@ -1,0 +1,227 @@
+{"role": "application", "name": "soffice", "depth": 0, "w": null, "s": null, "st": []}
+{"role": "frame", "name": "Untitled 1 \u2014 LibreOffice Calc", "depth": 1, "w": [0, 0, 1214, 768], "s": [0, 0, 1214, 768], "st": ["active", "enabled"]}
+{"role": "panel", "name": "", "depth": 2, "w": [0, 0, 1214, 37], "s": [0, 0, 1214, 37], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 3, "w": [1114, 4, 96, 28], "s": [1114, 4, 96, 28], "st": ["enabled"]}
+{"role": "push button", "name": "Minimize", "depth": 4, "w": [1114, 4, 28, 28], "s": [1114, 4, 28, 28], "st": ["enabled"]}
+{"role": "push button", "name": "Restore", "depth": 4, "w": [1148, 4, 28, 28], "s": [1148, 4, 28, 28], "st": ["enabled"]}
+{"role": "push button", "name": "Close", "depth": 4, "w": [1182, 4, 28, 28], "s": [1182, 4, 28, 28], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 3, "w": [496, 9, 221, 18], "s": [496, 9, 221, 18], "st": ["enabled"]}
+{"role": "label", "name": "Untitled 1 \u2014 LibreOffice Calc", "depth": 4, "w": [496, 9, 221, 18], "s": [496, 9, 221, 18], "st": ["enabled"], "text": "Untitled 1 \u2014 LibreOffice Calc"}
+{"role": "panel", "name": "", "depth": 2, "w": [0, 37, 1214, 731], "s": [0, 37, 1214, 731], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 3, "w": [0, 37, 1214, 26], "s": [0, 37, 1214, 26], "st": ["enabled"]}
+{"role": "push button", "name": "", "depth": 4, "w": [1190, 42, 16, 16], "s": [1190, 42, 16, 16], "st": ["enabled"]}
+{"role": "scroll pane", "name": "", "depth": 4, "w": [0, 37, 1190, 26], "s": [0, 37, 1190, 26], "st": ["enabled"]}
+{"role": "viewport", "name": "", "depth": 5, "w": [0, 37, 1190, 26], "s": [0, 37, 1190, 26], "st": ["enabled"]}
+{"role": "menu bar", "name": "", "depth": 6, "w": [0, 37, 1190, 26], "s": [0, 37, 1190, 26], "st": ["enabled"]}
+{"role": "menu", "name": "File", "depth": 7, "w": [0, 37, 40, 26], "s": [0, 37, 40, 26], "st": ["enabled"]}
+{"role": "menu", "name": "Edit", "depth": 7, "w": [40, 37, 43, 26], "s": [40, 37, 43, 26], "st": ["enabled"]}
+{"role": "menu", "name": "View", "depth": 7, "w": [83, 37, 49, 26], "s": [83, 37, 49, 26], "st": ["enabled"]}
+{"role": "menu", "name": "Insert", "depth": 7, "w": [132, 37, 54, 26], "s": [132, 37, 54, 26], "st": ["enabled"]}
+{"role": "menu", "name": "Format", "depth": 7, "w": [186, 37, 66, 26], "s": [186, 37, 66, 26], "st": ["enabled"]}
+{"role": "menu", "name": "Styles", "depth": 7, "w": [252, 37, 55, 26], "s": [252, 37, 55, 26], "st": ["enabled"]}
+{"role": "menu", "name": "Sheet", "depth": 7, "w": [307, 37, 54, 26], "s": [307, 37, 54, 26], "st": ["enabled"]}
+{"role": "menu", "name": "Data", "depth": 7, "w": [361, 37, 48, 26], "s": [361, 37, 48, 26], "st": ["enabled"]}
+{"role": "menu", "name": "Tools", "depth": 7, "w": [409, 37, 51, 26], "s": [409, 37, 51, 26], "st": ["enabled"]}
+{"role": "menu", "name": "Window", "depth": 7, "w": [460, 37, 71, 26], "s": [460, 37, 71, 26], "st": ["enabled"]}
+{"role": "menu", "name": "Help", "depth": 7, "w": [531, 37, 47, 26], "s": [531, 37, 47, 26], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 3, "w": [0, 63, 1214, 705], "s": [0, 63, 1214, 705], "st": ["enabled"]}
+{"role": "root pane", "name": "Untitled 1 \u2014 LibreOffice Calc", "depth": 4, "w": [0, 0, 1214, 705], "s": [0, 0, 1214, 705], "st": ["focused", "enabled"]}
+{"role": "menu bar", "name": "", "depth": 5, "w": [0, 0, 1214, 0], "s": [0, 0, 1214, 0], "st": ["enabled"]}
+{"role": "menu", "name": "File", "depth": 6, "w": [0, 0, 40, 22], "s": [0, 0, 40, 22], "st": ["enabled"], "text": "File"}
+{"role": "menu", "name": "Edit", "depth": 6, "w": [40, 0, 43, 22], "s": [40, 0, 43, 22], "st": ["enabled"], "text": "Edit"}
+{"role": "menu", "name": "View", "depth": 6, "w": [83, 0, 50, 22], "s": [83, 0, 50, 22], "st": ["enabled"], "text": "View"}
+{"role": "menu", "name": "Insert", "depth": 6, "w": [133, 0, 56, 22], "s": [133, 0, 56, 22], "st": ["enabled"], "text": "Insert"}
+{"role": "menu", "name": "Format", "depth": 6, "w": [189, 0, 66, 22], "s": [189, 0, 66, 22], "st": ["enabled"], "text": "Format"}
+{"role": "menu", "name": "Styles", "depth": 6, "w": [255, 0, 56, 22], "s": [255, 0, 56, 22], "st": ["enabled"], "text": "Styles"}
+{"role": "menu", "name": "Sheet", "depth": 6, "w": [311, 0, 55, 22], "s": [311, 0, 55, 22], "st": ["enabled"], "text": "Sheet"}
+{"role": "menu", "name": "Data", "depth": 6, "w": [366, 0, 49, 22], "s": [366, 0, 49, 22], "st": ["enabled"], "text": "Data"}
+{"role": "menu", "name": "Tools", "depth": 6, "w": [415, 0, 53, 22], "s": [415, 0, 53, 22], "st": ["enabled"], "text": "Tools"}
+{"role": "menu", "name": "Window", "depth": 6, "w": [468, 0, 73, 22], "s": [468, 0, 73, 22], "st": ["enabled"], "text": "Window"}
+{"role": "menu", "name": "Help", "depth": 6, "w": [541, 0, 47, 22], "s": [541, 0, 47, 22], "st": ["enabled"], "text": "Help"}
+{"role": "panel", "name": "", "depth": 5, "w": [0, 78, 1214, 603], "s": [0, 78, 1214, 603], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 6, "w": [0, 160, 1155, 521], "s": [0, 160, 1155, 521], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 7, "w": [1143, 165, 12, 479], "s": [1143, 165, 12, 479], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 8, "w": [1143, 165, 12, 479], "s": [1143, 165, 12, 479], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 9, "w": [1143, 165, 12, 479], "s": [1143, 165, 12, 479], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 10, "w": [1143, 228, 12, 479], "s": [1143, 228, 12, 479], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 11, "w": [1143, 228, 12, 479], "s": [1143, 228, 12, 479], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 12, "w": [1143, 228, 12, 479], "s": [1143, 228, 12, 479], "st": ["enabled"]}
+{"role": "scroll bar", "name": "", "depth": 13, "w": [1143, 228, 12, 479], "s": [1143, 228, 12, 479], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 7, "w": [0, 644, 1138, 12], "s": [0, 644, 1138, 12], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 8, "w": [0, 644, 1138, 12], "s": [0, 644, 1138, 12], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 9, "w": [0, 644, 1138, 12], "s": [0, 644, 1138, 12], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 10, "w": [0, 707, 1138, 12], "s": [0, 707, 1138, 12], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 11, "w": [0, 707, 1138, 12], "s": [0, 707, 1138, 12], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 12, "w": [0, 707, 1138, 12], "s": [0, 707, 1138, 12], "st": ["enabled"]}
+{"role": "scroll bar", "name": "", "depth": 13, "w": [0, 707, 1138, 12], "s": [0, 707, 1138, 12], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 7, "w": [0, 160, 37, 21], "s": [0, 160, 37, 21], "st": ["enabled"]}
+{"role": "document spreadsheet", "name": "Untitled 1 - LibreOffice Spreadsheets", "depth": 7, "w": [37, 181, 1106, 463], "s": [37, 181, 1106, 463], "st": ["editable", "enabled"]}
+{"role": "table", "name": "Sheet Sheet1", "depth": 8, "w": [37, 181, 1106, 463], "s": [37, 181, 1106, 463], "st": ["focused", "editable", "enabled"]}
+{"role": "panel", "name": "", "depth": 7, "w": [37, 160, 1106, 21], "s": [37, 160, 1106, 21], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 7, "w": [0, 181, 37, 463], "s": [0, 181, 37, 463], "st": ["enabled"]}
+{"role": "split pane", "name": "", "depth": 7, "w": [1138, 644, 5, 12], "s": [1138, 644, 5, 12], "st": ["enabled"]}
+{"role": "split pane", "name": "", "depth": 7, "w": [1143, 160, 12, 5], "s": [1143, 160, 12, 5], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 7, "w": [0, 656, 1143, 25], "s": [0, 656, 1143, 25], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 8, "w": [0, 656, 143, 25], "s": [0, 656, 143, 25], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 9, "w": [0, 656, 143, 25], "s": [0, 656, 143, 25], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 10, "w": [0, 656, 143, 25], "s": [0, 656, 143, 25], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 11, "w": [0, 719, 143, 25], "s": [0, 719, 143, 25], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 12, "w": [6, 719, 131, 25], "s": [6, 719, 131, 25], "st": ["enabled"]}
+{"role": "push button", "name": "Move To Home", "depth": 13, "w": [6, 719, 25, 25], "s": [6, 719, 25, 25], "st": []}
+{"role": "push button", "name": "Move Left", "depth": 13, "w": [31, 719, 25, 25], "s": [31, 719, 25, 25], "st": []}
+{"role": "push button", "name": "Move Right", "depth": 13, "w": [56, 719, 25, 25], "s": [56, 719, 25, 25], "st": []}
+{"role": "push button", "name": "Move To End", "depth": 13, "w": [81, 719, 25, 25], "s": [81, 719, 25, 25], "st": []}
+{"role": "push button", "name": "Add", "depth": 13, "w": [112, 719, 25, 25], "s": [112, 719, 25, 25], "st": ["enabled"]}
+{"role": "page tab list", "name": "", "depth": 8, "w": [143, 656, 1000, 25], "s": [143, 656, 1000, 25], "st": ["enabled"]}
+{"role": "page tab", "name": "Sheet1", "depth": 9, "w": [143, 656, 65, 25], "s": [143, 656, 65, 25], "st": ["selected", "enabled"]}
+{"role": "split pane", "name": "", "depth": 6, "w": [1155, 78, 59, 603], "s": [1155, 78, 59, 603], "st": ["enabled"]}
+{"role": "panel", "name": "Properties", "depth": 7, "w": [1164, 80, 48, 599], "s": [1164, 80, 48, 599], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 8, "w": [1164, 80, 48, 599], "s": [1164, 80, 48, 599], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 9, "w": [1164, 80, 48, 599], "s": [1164, 80, 48, 599], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 10, "w": [1164, 80, 48, 599], "s": [1164, 80, 48, 599], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 11, "w": [1164, 143, 48, 599], "s": [1164, 143, 48, 599], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 12, "w": [1164, 143, 44, 251], "s": [1164, 143, 44, 251], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 13, "w": [1164, 143, 44, 41], "s": [1164, 143, 44, 41], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 14, "w": [1166, 145, 40, 37], "s": [1166, 145, 40, 37], "st": ["enabled"]}
+{"role": "toggle button", "name": "Menu", "depth": 15, "w": [1168, 145, 36, 34], "s": [1168, 145, 36, 34], "st": ["enabled"]}
+{"role": "tool bar", "name": "Properties", "depth": 13, "w": [1164, 184, 44, 42], "s": [1164, 184, 44, 42], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 14, "w": [1168, 188, 37, 35], "s": [1168, 188, 37, 35], "st": ["enabled"]}
+{"role": "toggle button", "name": "", "depth": 15, "w": [1168, 188, 37, 35], "s": [1168, 188, 37, 35], "st": ["enabled"]}
+{"role": "tool bar", "name": "Styles", "depth": 13, "w": [1164, 226, 44, 42], "s": [1164, 226, 44, 42], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 14, "w": [1168, 230, 37, 35], "s": [1168, 230, 37, 35], "st": ["enabled"]}
+{"role": "toggle button", "name": "", "depth": 15, "w": [1168, 230, 37, 35], "s": [1168, 230, 37, 35], "st": ["enabled"]}
+{"role": "tool bar", "name": "Gallery", "depth": 13, "w": [1164, 268, 44, 42], "s": [1164, 268, 44, 42], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 14, "w": [1168, 272, 37, 35], "s": [1168, 272, 37, 35], "st": ["enabled"]}
+{"role": "toggle button", "name": "", "depth": 15, "w": [1168, 272, 37, 35], "s": [1168, 272, 37, 35], "st": ["enabled"]}
+{"role": "tool bar", "name": "Navigator", "depth": 13, "w": [1164, 310, 44, 42], "s": [1164, 310, 44, 42], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 14, "w": [1168, 314, 37, 35], "s": [1168, 314, 37, 35], "st": ["enabled"]}
+{"role": "toggle button", "name": "", "depth": 15, "w": [1168, 314, 37, 35], "s": [1168, 314, 37, 35], "st": ["enabled"]}
+{"role": "tool bar", "name": "Functions", "depth": 13, "w": [1164, 352, 44, 42], "s": [1164, 352, 44, 42], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 14, "w": [1168, 356, 37, 35], "s": [1168, 356, 37, 35], "st": ["enabled"]}
+{"role": "toggle button", "name": "", "depth": 15, "w": [1168, 356, 37, 35], "s": [1168, 356, 37, 35], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 8, "w": [1140, 367, 24, 24], "s": [1140, 367, 24, 24], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 9, "w": [1140, 367, 24, 24], "s": [1140, 367, 24, 24], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 10, "w": [1140, 367, 24, 24], "s": [1140, 367, 24, 24], "st": ["enabled"]}
+{"role": "tool bar", "name": "Formula Tool Bar", "depth": 6, "w": [0, 78, 1155, 42], "s": [0, 78, 1155, 42], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 7, "w": [4, 80, 173, 34], "s": [4, 80, 173, 34], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 8, "w": [8, 82, 173, 34], "s": [4, 80, 173, 34], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 9, "w": [8, 82, 173, 34], "s": [4, 80, 173, 34], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 10, "w": [8, 82, 173, 34], "s": [4, 80, 173, 34], "st": ["enabled"]}
+{"role": "separator", "name": "", "depth": 7, "w": [177, 83, 8, 28], "s": [177, 83, 8, 28], "st": []}
+{"role": "push button", "name": "Function Wizard", "depth": 7, "w": [185, 83, 26, 28], "s": [185, 83, 26, 28], "st": ["enabled"]}
+{"role": "push button", "name": "Select Function", "depth": 7, "w": [211, 84, 36, 27], "s": [211, 84, 36, 27], "st": ["enabled"]}
+{"role": "push button", "name": "Formula", "depth": 7, "w": [247, 83, 26, 28], "s": [247, 83, 26, 28], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 7, "w": [273, 85, 929, 25], "s": [273, 85, 929, 25], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 8, "w": [546, 92, 877, 25], "s": [273, 85, 877, 25], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 9, "w": [546, 92, 877, 25], "s": [273, 85, 877, 25], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 10, "w": [546, 92, 877, 25], "s": [273, 85, 877, 25], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 6, "w": [0, 120, 1155, 40], "s": [0, 120, 1155, 40], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 7, "w": [0, 120, 1155, 40], "s": [0, 120, 1155, 40], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 8, "w": [0, 120, 1155, 40], "s": [0, 120, 1155, 40], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 9, "w": [0, 120, 1155, 40], "s": [0, 120, 1155, 40], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 10, "w": [0, 183, 1155, 40], "s": [0, 183, 1155, 40], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 11, "w": [0, 183, 1155, 40], "s": [0, 183, 1155, 40], "st": ["enabled"]}
+{"role": "scroll pane", "name": "", "depth": 12, "w": [0, 183, 1155, 40], "s": [0, 183, 1155, 40], "st": ["enabled"]}
+{"role": "viewport", "name": "", "depth": 13, "w": [1, 184, 1153, 38], "s": [1, 184, 1153, 38], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 14, "w": [3, 186, 1149, 34], "s": [3, 186, 1149, 34], "st": ["enabled"]}
+{"role": "scroll pane", "name": "", "depth": 15, "w": [41, 186, 955, 34], "s": [41, 186, 955, 34], "st": ["enabled"]}
+{"role": "text", "name": "", "depth": 16, "w": [41, 194, 955, 26], "s": [41, 194, 955, 26], "st": ["enabled"], "text": "You are running version 24.2 of LibreOffice for the first time. Do you want to learn what's new?"}
+{"role": "filler", "name": "", "depth": 15, "w": [3, 186, 32, 34], "s": [3, 186, 32, 34], "st": ["enabled"]}
+{"role": "icon", "name": "", "depth": 16, "w": [3, 187, 32, 32], "s": [3, 187, 32, 32], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 15, "w": [1002, 186, 150, 34], "s": [1002, 186, 150, 34], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 16, "w": [1002, 186, 127, 34], "s": [1002, 186, 127, 34], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 17, "w": [1002, 186, 127, 34], "s": [1002, 186, 127, 34], "st": ["enabled"]}
+{"role": "push button", "name": "Release Notes", "depth": 18, "w": [1002, 186, 127, 34], "s": [1002, 186, 127, 34], "st": ["enabled"]}
+{"role": "tool bar", "name": "", "depth": 16, "w": [1132, 193, 20, 20], "s": [1132, 193, 20, 20], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 17, "w": [1136, 197, 13, 13], "s": [1136, 197, 13, 13], "st": ["enabled"]}
+{"role": "push button", "name": "", "depth": 18, "w": [1136, 197, 13, 13], "s": [1136, 197, 13, 13], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 5, "w": [0, 0, 1214, 78], "s": [0, 0, 1214, 78], "st": ["enabled"]}
+{"role": "tool bar", "name": "Standard", "depth": 6, "w": [0, 0, 1214, 39], "s": [0, 0, 1214, 39], "st": ["enabled"]}
+{"role": "push button", "name": "New", "depth": 7, "w": [4, 2, 45, 36], "s": [4, 2, 45, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Open", "depth": 7, "w": [49, 2, 45, 36], "s": [49, 2, 45, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Save", "depth": 7, "w": [94, 2, 45, 36], "s": [94, 2, 45, 36], "st": ["enabled"]}
+{"role": "separator", "name": "", "depth": 7, "w": [139, 2, 8, 35], "s": [139, 2, 8, 35], "st": []}
+{"role": "separator", "name": "", "depth": 7, "w": [0, 0, 0, 0], "s": [0, 0, 0, 0], "st": []}
+{"role": "push button", "name": "Export Directly as PDF", "depth": 7, "w": [147, 2, 34, 36], "s": [147, 2, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Print", "depth": 7, "w": [181, 2, 34, 36], "s": [181, 2, 34, 36], "st": ["enabled"]}
+{"role": "toggle button", "name": "Print Preview", "depth": 7, "w": [215, 2, 34, 36], "s": [215, 2, 34, 36], "st": ["enabled"]}
+{"role": "separator", "name": "", "depth": 7, "w": [249, 2, 8, 35], "s": [249, 2, 8, 35], "st": []}
+{"role": "push button", "name": "Cut", "depth": 7, "w": [257, 2, 34, 36], "s": [257, 2, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Copy", "depth": 7, "w": [291, 2, 34, 36], "s": [291, 2, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Paste", "depth": 7, "w": [325, 2, 45, 36], "s": [325, 2, 45, 36], "st": []}
+{"role": "separator", "name": "", "depth": 7, "w": [370, 2, 8, 35], "s": [370, 2, 8, 35], "st": []}
+{"role": "toggle button", "name": "Clone", "depth": 7, "w": [378, 2, 34, 36], "s": [378, 2, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Clear", "depth": 7, "w": [412, 2, 34, 36], "s": [412, 2, 34, 36], "st": ["enabled"]}
+{"role": "separator", "name": "", "depth": 7, "w": [446, 2, 8, 35], "s": [446, 2, 8, 35], "st": []}
+{"role": "push button", "name": "Undo", "depth": 7, "w": [454, 2, 45, 36], "s": [454, 2, 45, 36], "st": []}
+{"role": "push button", "name": "Redo", "depth": 7, "w": [499, 2, 45, 36], "s": [499, 2, 45, 36], "st": []}
+{"role": "separator", "name": "", "depth": 7, "w": [544, 2, 8, 35], "s": [544, 2, 8, 35], "st": []}
+{"role": "toggle button", "name": "Find and Replace", "depth": 7, "w": [552, 2, 34, 36], "s": [552, 2, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Spelling", "depth": 7, "w": [586, 2, 34, 36], "s": [586, 2, 34, 36], "st": ["enabled"]}
+{"role": "separator", "name": "", "depth": 7, "w": [620, 2, 8, 35], "s": [620, 2, 8, 35], "st": []}
+{"role": "push button", "name": "Row", "depth": 7, "w": [628, 2, 45, 36], "s": [628, 2, 45, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Column", "depth": 7, "w": [673, 2, 45, 36], "s": [673, 2, 45, 36], "st": ["enabled"]}
+{"role": "separator", "name": "", "depth": 7, "w": [718, 2, 8, 35], "s": [718, 2, 8, 35], "st": []}
+{"role": "push button", "name": "Sort", "depth": 7, "w": [726, 2, 34, 36], "s": [726, 2, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Sort Ascending", "depth": 7, "w": [760, 2, 34, 36], "s": [760, 2, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Sort Descending", "depth": 7, "w": [794, 2, 34, 36], "s": [794, 2, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "AutoFilter", "depth": 7, "w": [828, 2, 34, 36], "s": [828, 2, 34, 36], "st": ["enabled"]}
+{"role": "separator", "name": "", "depth": 7, "w": [862, 2, 8, 35], "s": [862, 2, 8, 35], "st": []}
+{"role": "push button", "name": "Image", "depth": 7, "w": [870, 2, 34, 36], "s": [870, 2, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Chart", "depth": 7, "w": [904, 2, 34, 36], "s": [904, 2, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Pivot Table", "depth": 7, "w": [938, 2, 34, 36], "s": [938, 2, 34, 36], "st": ["enabled"]}
+{"role": "separator", "name": "", "depth": 7, "w": [972, 2, 8, 35], "s": [972, 2, 8, 35], "st": []}
+{"role": "push button", "name": "Symbol", "depth": 7, "w": [980, 2, 45, 36], "s": [980, 2, 45, 36], "st": ["enabled"]}
+{"role": "toggle button", "name": "Hyperlink", "depth": 7, "w": [1025, 2, 34, 36], "s": [1025, 2, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Comment", "depth": 7, "w": [1059, 2, 34, 36], "s": [1059, 2, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Headers and Footers", "depth": 7, "w": [1093, 2, 34, 36], "s": [1093, 2, 34, 36], "st": ["enabled"]}
+{"role": "separator", "name": "", "depth": 7, "w": [1127, 2, 8, 35], "s": [1127, 2, 8, 35], "st": []}
+{"role": "push button", "name": "Print Area", "depth": 7, "w": [1135, 2, 34, 36], "s": [1135, 2, 34, 36], "st": ["enabled"]}
+{"role": "separator", "name": "", "depth": 7, "w": [0, 0, 0, 0], "s": [0, 0, 0, 0], "st": []}
+{"role": "separator", "name": "", "depth": 7, "w": [0, 0, 0, 0], "s": [0, 0, 0, 0], "st": []}
+{"role": "separator", "name": "", "depth": 7, "w": [0, 0, 0, 0], "s": [0, 0, 0, 0], "st": []}
+{"role": "tool bar", "name": "Formatting", "depth": 6, "w": [0, 39, 1214, 39], "s": [0, 39, 1214, 39], "st": ["enabled"]}
+{"role": "panel", "name": "Font Name", "depth": 7, "w": [4, 41, 221, 34], "s": [4, 41, 221, 34], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 8, "w": [8, 43, 221, 34], "s": [4, 41, 221, 34], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 9, "w": [8, 43, 221, 34], "s": [4, 41, 221, 34], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 10, "w": [8, 43, 221, 34], "s": [4, 41, 221, 34], "st": ["enabled"]}
+{"role": "panel", "name": "Font Size", "depth": 7, "w": [233, 41, 101, 34], "s": [233, 41, 101, 34], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 8, "w": [466, 43, 101, 34], "s": [233, 41, 101, 34], "st": ["enabled"]}
+{"role": "filler", "name": "", "depth": 9, "w": [466, 43, 101, 34], "s": [233, 41, 101, 34], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 10, "w": [466, 43, 101, 34], "s": [233, 41, 101, 34], "st": ["enabled"]}
+{"role": "toggle button", "name": "Bold", "depth": 7, "w": [342, 41, 34, 36], "s": [342, 41, 34, 36], "st": ["enabled"]}
+{"role": "toggle button", "name": "Italic", "depth": 7, "w": [376, 41, 34, 36], "s": [376, 41, 34, 36], "st": ["enabled"]}
+{"role": "toggle button", "name": "Underline", "depth": 7, "w": [410, 41, 45, 36], "s": [410, 41, 45, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Font Color", "depth": 7, "w": [463, 41, 45, 36], "s": [463, 41, 45, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Background Color", "depth": 7, "w": [508, 41, 45, 36], "s": [508, 41, 45, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Align Left", "depth": 7, "w": [561, 41, 34, 36], "s": [561, 41, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Align Center", "depth": 7, "w": [595, 41, 34, 36], "s": [595, 41, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Align Right", "depth": 7, "w": [629, 41, 34, 36], "s": [629, 41, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Align Top", "depth": 7, "w": [671, 41, 34, 36], "s": [671, 41, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Center Vertically", "depth": 7, "w": [705, 41, 34, 36], "s": [705, 41, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Align Bottom", "depth": 7, "w": [739, 41, 34, 36], "s": [739, 41, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Wrap Text", "depth": 7, "w": [781, 41, 34, 36], "s": [781, 41, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Merge and Center Cells", "depth": 7, "w": [823, 41, 34, 36], "s": [823, 41, 34, 36], "st": []}
+{"role": "push button", "name": "Merge Cells", "depth": 7, "w": [857, 41, 34, 36], "s": [857, 41, 34, 36], "st": []}
+{"role": "push button", "name": "Unmerge Cells", "depth": 7, "w": [891, 41, 34, 36], "s": [891, 41, 34, 36], "st": []}
+{"role": "push button", "name": "Currency", "depth": 7, "w": [933, 41, 45, 36], "s": [933, 41, 45, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Percent", "depth": 7, "w": [978, 41, 34, 36], "s": [978, 41, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Number", "depth": 7, "w": [1012, 41, 34, 36], "s": [1012, 41, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Date", "depth": 7, "w": [1046, 41, 34, 36], "s": [1046, 41, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Add Decimal Place", "depth": 7, "w": [1088, 41, 34, 36], "s": [1088, 41, 34, 36], "st": ["enabled"]}
+{"role": "push button", "name": "Delete Decimal Place", "depth": 7, "w": [1122, 41, 34, 36], "s": [1122, 41, 34, 36], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 5, "w": [0, 78, 0, 603], "s": [0, 78, 0, 603], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 5, "w": [1214, 78, 0, 603], "s": [1214, 78, 0, 603], "st": ["enabled"]}
+{"role": "panel", "name": "", "depth": 5, "w": [0, 681, 1214, 0], "s": [0, 681, 1214, 0], "st": ["enabled"]}
+{"role": "status bar", "name": "", "depth": 5, "w": [0, 681, 1214, 24], "s": [0, 681, 1214, 24], "st": ["enabled"]}
+{"role": "label", "name": "", "depth": 6, "w": [6, 683, 23, 21], "s": [6, 683, 23, 21], "st": ["enabled"], "text": ""}
+{"role": "label", "name": "", "depth": 6, "w": [35, 683, 158, 21], "s": [35, 683, 158, 21], "st": ["enabled"], "text": "Sheet 1 of 1"}
+{"role": "label", "name": "", "depth": 6, "w": [199, 683, 158, 21], "s": [199, 683, 158, 21], "st": ["enabled"], "text": ""}
+{"role": "label", "name": "", "depth": 6, "w": [363, 683, 140, 21], "s": [363, 683, 140, 21], "st": ["enabled"], "text": "Default"}
+{"role": "label", "name": "", "depth": 6, "w": [509, 683, 171, 21], "s": [509, 683, 171, 21], "st": ["enabled"], "text": "English (USA)"}
+{"role": "label", "name": "", "depth": 6, "w": [686, 683, 62, 21], "s": [686, 683, 62, 21], "st": ["enabled"], "text": ""}
+{"role": "label", "name": "", "depth": 6, "w": [754, 683, 39, 21], "s": [754, 683, 39, 21], "st": ["enabled"], "text": ""}
+{"role": "label", "name": "", "depth": 6, "w": [799, 683, 23, 21], "s": [799, 683, 23, 21], "st": ["enabled"], "text": ""}
+{"role": "label", "name": "", "depth": 6, "w": [828, 683, 193, 21], "s": [828, 683, 193, 21], "st": ["enabled"], "text": "Average: ; Sum: 0"}
+{"role": "label", "name": "", "depth": 6, "w": [1027, 683, 137, 21], "s": [1027, 683, 137, 21], "st": ["enabled"], "text": ""}
+{"role": "label", "name": "", "depth": 6, "w": [1170, 683, 38, 21], "s": [1170, 683, 38, 21], "st": ["enabled"], "text": "100%"}

@@ -52,6 +52,14 @@ pub struct Raw {
     pub detector: Vec<RawBox>,
     pub ocr_ms: u64,
     pub detect_ms: u64,
+    /// The accessibility tree read (absent when there is no tree source): how long, and how many on-screen nodes.
+    #[serde(default)]
+    pub tree_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_nodes: Option<usize>,
+    /// The process's resident memory in MB before and after this frame (0 where it cannot be read), to see what grows.
+    #[serde(default)]
+    pub rss_mb: [u64; 2],
 }
 
 /// The list as the model reads it: one line per element, a count for what was cut, and an explicit empty case.
@@ -99,7 +107,8 @@ pub fn position_region(b: [u32; 4], width: u32, height: u32) -> &'static str {
 }
 
 /// The region names `render_map` groups by and the `focus` action accepts (plus "all"). Popups come first.
-pub const REGIONS: [&str; 6] = [
+pub const REGIONS: [&str; 7] = [
+    "windows",
     "dialog",
     "banner",
     "top strip",
@@ -136,7 +145,7 @@ pub fn render_map(
     let region = |e: &Element| region_name(e, width, height).to_owned();
     // A popup is never cut: it blocks the page behind it.
     let rank = |e: &Element| match region(e).as_str() {
-        "dialog" | "banner" => 0,
+        "windows" | "dialog" | "banner" => 0,
         _ => 1 + u8::from(e.name.is_empty()),
     };
     let mut order: Vec<usize> = (0..elements.len())
@@ -179,8 +188,13 @@ pub fn render_map(
         for e in rows {
             let name: String = e.name.chars().take(MAX_NAME).collect();
             let [x, y, w, h] = e.bounds;
+            let state = if e.state.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", e.state)
+            };
             out.push_str(&format!(
-                "\n[{}] {} \"{}\" {x},{y} {w}x{h}",
+                "\n[{}] {} \"{}\"{state} {x},{y} {w}x{h}",
                 e.id, e.role, name
             ));
         }

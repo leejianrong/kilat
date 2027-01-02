@@ -44,7 +44,8 @@ pub fn system_prompt(text_only: bool) -> String {
         (
             "You control a computer by looking at screenshots. Each turn you get the latest screenshot;",
             "You control a computer from a text description of its screen; you get no image. Each turn you get a region map and a list of \
-the screen's elements, one per line as [id] role \"name\" x,y WxH, grouped by region (dialog, banner, top strip, left column, main area, bottom strip); a dialog or banner is a popup over the page, \
+the screen's elements, one per line as [id] role \"name\" [state] x,y WxH, grouped by region (windows, dialog, banner, top strip, left column, main area, bottom strip). \
+\"windows\" lists the open windows and the active one (the one taking keys); state can be focused, checked, selected, disabled or value \"text\" for a field. A dialog or banner is a popup over the page, \
 listed first: deal with it before the page behind it, which will not respond; the list shows the most useful rows first and says how many are cut;",
         ),
         (
@@ -59,6 +60,11 @@ for the newest list only. Roles: button (has a label), icon (no label found), te
         ("Example: {\"intent\":\"open the menu\",\"risk\":\"none\",\"action\":\"click\",\"x\":10,\"y\":20}.", "Example: {\"intent\":\"open the menu\",\"risk\":\"none\",\"action\":\"click\",\"id\":12}."),
         ("Check the next screenshot to confirm", "Check the next list to confirm"),
         ("after old screenshots are dropped", "after old lists are dropped"),
+        (
+            "they run in order and stop if one needs a person's answer.",
+            "they run in order and stop if one needs a person's answer. An id in \"then\" means the element in the list you see now: \
+use one only for something that will still be there after the earlier actions, and end the batch after an action that opens a menu, dialog or new window.",
+        ),
     ];
     let mut p = SYSTEM_PROMPT.to_owned();
     for (from, to) in swaps {
