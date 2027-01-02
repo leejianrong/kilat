@@ -212,8 +212,8 @@ Kilat drives Windows through `cua-driver mcp` (`crates/core/src/backends/cua.rs`
 repeat after each rebuild:
 
 ```bash
-gh run download RUN_ID -n kilat-windows -D /tmp/kw        # CI's windows job uploads kilat.exe (7 days)
-testenv/vm-win.sh push /tmp/kw/kilat.exe C:/cua/          # cua-driver.exe is already in C:\cua (see below)
+gh run download RUN_ID -n kilat-windows -D /tmp/kw        # CI's windows job uploads kilat.exe and the runtime DLLs (7 days)
+for f in /tmp/kw/*; do testenv/vm-win.sh push $f C:/cua/; done   # cua-driver.exe is already in C:\cua (see below)
 testenv/vm-win.sh gui '$env:KILAT_CUA_DRIVER="C:\cua\cua-driver.exe"; C:\cua\kilat.exe probe --out C:\cua\p.jpg --act 500 300 "hi"'
 ```
 
@@ -225,8 +225,9 @@ Measured through `kilat probe --act` (capture, click, type): 0.8 s in total incl
 More Windows challenges:
 - *A restore reverts the disk, so files pushed after the snapshot vanish* (`up warm` lost `C:\cua`). Snapshot again after
   provisioning; `up` without `warm` keeps the disk as the last shutdown left it.
-- *`kilat.exe` from CI exited with 0xC0000135 on a clean Windows* (the Visual C++ runtime DLLs are missing). The C runtime is
-  now linked statically (`.cargo/config.toml`).
+- *`kilat.exe` from CI exited with 0xC0000135 on a clean Windows* (the Visual C++ runtime DLLs are missing). ONNX Runtime
+  (OCR) is built for the dynamic runtime, so it cannot be linked statically; `scripts/package-windows.ps1` puts the DLLs next
+  to the exe, and every copy of `kilat.exe` to a clean machine must bring them.
 - *Typing went to the wrong window.* `type_text` and `press_key` go to the foreground window, and a visible PowerShell
   console is that window while a test runs. `vm-win.sh gui` hides it; keep any harness hidden.
 - *`cua-driver call` needs `cua-driver serve`; `cua-driver mcp` does not.* The adapter uses `mcp` over stdio, one process per
