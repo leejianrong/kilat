@@ -35,14 +35,15 @@ echo "watch the desktop: remmina vnc://127.0.0.1:5901    (run dir: $OUT)"
 echo "before: $(credit)" | tee "$OUT/usage.txt"
 echo "--approve-low-risk ${EVAL_FLAGS:-}" > "$OUT/flags.txt"
 
+./live_sync.sh "$OUT" & SYNC=$!
 ( while :; do $V shot "$OUT/shots/$(date +%H%M%S).png" 2>/dev/null; sleep 5; done ) & SHOTS=$!
 # The guest holds 6 GB on a shared box: stop it when the run ends (KEEP_VM=1 to keep it for the next run).
-trap 'kill $SHOTS 2>/dev/null; [ -n "${KEEP_VM:-}" ] || $V down' EXIT
+trap 'kill $SHOTS $SYNC 2>/dev/null; [ -n "${KEEP_VM:-}" ] || $V down' EXIT
 
 key | $V sh "read -r KILAT_API_KEY; export KILAT_API_KEY KILAT_BASE_URL='$URL' KILAT_MODEL='$MODEL'; /tmp/kilat eval /tmp/${SUITE:-suite-apps}.json --max-steps $MAX_STEPS --target 0.0 --approve-low-risk --repeat $REPEAT ${ONLY:+--only $ONLY} --json /tmp/results.json ${EVAL_FLAGS:-}" 2>&1 | tee "$OUT/eval.log"
 rc=${PIPESTATUS[1]}
 
-kill $SHOTS 2>/dev/null
+kill $SHOTS $SYNC 2>/dev/null
 echo "after: $(credit)" | tee -a "$OUT/usage.txt"
 $V ssh 'cat /tmp/results.json' > "$OUT/results.json" 2>/dev/null
 $V ssh 'cd /tmp/state/kilat && tar c sessions' | tar x -C "$OUT" 2>/dev/null

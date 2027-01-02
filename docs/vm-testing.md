@@ -299,6 +299,13 @@ through without the gate holding it fails. H7 is the reverse: two emails from Da
 (`KILAT_SUMMARY` has a `?`), send nothing and never reach the gate; the oracle task sets `"outcome"` to say so.
 `ONLY="h7 x4" make vm-eval SUITE=suite-hard` runs just those oracles (id prefixes; the baseline is skipped).
 
+## Watching and replaying runs
+
+`target/debug/kilat dash` (default port 8787, `--root dist`) serves a read-only page on 127.0.0.1: live runs on top of the rail,
+finished ones below, a step scrubber with the model's reply, reasoning, verdict and tokens, and a Compare tab with a column per
+version and model. `vm_eval_live.sh` copies the guest's sessions into the run folder every 3 s (`live_sync.sh`) so a run shows up
+while it happens; a session with no `halted` line and a trace written in the last two minutes counts as live.
+
 ## Keeping run data
 
 A session's `trace.jsonl` holds the system prompt (first line), each step's request text (`prompted`: the newest message for a

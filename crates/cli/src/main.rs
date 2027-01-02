@@ -15,6 +15,7 @@ use clap::{Parser, Subcommand};
 mod client;
 mod control;
 mod daemon;
+mod dash;
 mod eval;
 mod fence;
 mod report;
@@ -65,6 +66,14 @@ enum Command {
         /// Where to write the page (default: report.html inside the session directory).
         #[arg(long)]
         out: Option<PathBuf>,
+    },
+    /// Serve a local page to watch runs live, replay finished ones and compare versions (read-only, 127.0.0.1).
+    Dash {
+        /// The folder holding `haiku/` and `runs/`.
+        #[arg(long, default_value = "dist")]
+        root: PathBuf,
+        #[arg(long, default_value_t = 8787)]
+        port: u16,
     },
     /// Serve the local API on a Unix socket (a UI or `kilat run` is a client of it). One active session at a time.
     ///
@@ -652,6 +661,7 @@ async fn real_main() -> ExitCode {
                 .map(|p| println!("{}", p.display()))
                 .map(|()| 0),
         ),
+        Command::Dash { root, port } => finish("dash", dash::serve(root, port).await.map(|()| 0)),
         Command::Daemon => finish("daemon", serve().await.map(|()| 0)),
         Command::Settings { action } => finish("settings", settings_cmd(action).await.map(|()| 0)),
         Command::Stop => finish(
