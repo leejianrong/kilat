@@ -36,12 +36,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
-      # The Windows VM has no toolchain: tests there copy this binary in (docs/vm-testing.md).
+      # The Windows VM has no toolchain: tests there copy this folder in (docs/vm-testing.md). It holds the runtime DLLs
+      # too, because a clean Windows has none.
       - run: cargo build -p kilat --locked
+      - run: scripts/package-windows.ps1 target/debug/kilat.exe dist/kilat-windows
       - uses: actions/upload-artifact@v4
         with:
           name: kilat-windows
-          path: target/debug/kilat.exe
+          path: dist/kilat-windows
           retention-days: 7
   # The desktop shell is its own Cargo project (app/) and needs the webview packages.
   app:

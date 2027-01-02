@@ -45,7 +45,7 @@ def run(a):
         for _ in range(a.runs):
             t = time.perf_counter()
             res = engine.run(png)
-            ms.append((time.perf_counter() - t) * 1000)
+            ms.append(res.get("ms") or (time.perf_counter() - t) * 1000)  # an engine in another process reports its own read time
         inter = [e["box"] for e in truth["elements"] if e["interactive"]]
         shown = [e["name"] for e in truth["elements"] if not e["interactive"]]  # labels: drawn text, what OCR is judged on
         named = [e["name"] for e in truth["elements"] if e["interactive"] and score.norm(e["name"])]

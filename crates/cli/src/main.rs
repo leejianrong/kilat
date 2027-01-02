@@ -6,7 +6,7 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -57,6 +57,20 @@ enum Command {
         task: String,
         #[command(flatten)]
         model: ModelArgs,
+    },
+    /// Read the text in a screenshot on the CPU and print each line with its box. The models download on first use.
+    Perceive {
+        /// A PNG or JPEG.
+        image: PathBuf,
+        /// Find text (PP-OCR). The only source so far.
+        #[arg(long)]
+        ocr: bool,
+        /// ONNX Runtime threads.
+        #[arg(long, default_value_t = 4)]
+        threads: usize,
+        /// Print JSON instead of one line per box.
+        #[arg(long)]
+        json: bool,
     },
     /// Write a self-contained HTML page for a session: task, outcome, and each step's screenshot, intent and action.
     ///
@@ -661,6 +675,21 @@ async fn real_main() -> ExitCode {
                 .map(|p| println!("{}", p.display()))
                 .map(|()| 0),
         ),
+        Command::Perceive {
+            image,
+            ocr,
+            threads,
+            json,
+        } => {
+            let run = move || perceive(&image, ocr, threads, json);
+            finish(
+                "perceive",
+                tokio::task::spawn_blocking(run)
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| r),
+            )
+        }
         Command::Dash { root, port } => finish("dash", dash::serve(root, port).await.map(|()| 0)),
         Command::Daemon => finish("daemon", serve().await.map(|()| 0)),
         Command::Settings { action } => finish("settings", settings_cmd(action).await.map(|()| 0)),
@@ -702,6 +731,38 @@ async fn real_main() -> ExitCode {
             .await,
         ),
     }
+}
+
+/// `kilat perceive`: blocking (model download, ONNX), so it runs off the async threads.
+fn perceive(image: &Path, ocr: bool, threads: usize, json: bool) -> Result<i32, String> {
+    if !ocr {
+        return Err("pick a source: --ocr".into());
+    }
+    let png = std::fs::read(image).map_err(|e| format!("{}: {e}", image.display()))?;
+    let started = std::time::Instant::now();
+    let engine = kilat_ocr::Ocr::load(threads).map_err(|e| e.to_string())?;
+    let loaded = started.elapsed();
+    let boxes = engine.read_png(&png).map_err(|e| e.to_string())?;
+    eprintln!(
+        "load_ms={} read_ms={} lines={}",
+        loaded.as_millis(),
+        (started.elapsed() - loaded).as_millis(),
+        boxes.len()
+    );
+    for b in &boxes {
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({"text": b.text, "score": b.score, "bounds": b.bounds})
+            );
+        } else {
+            println!(
+                "{:>5} {:>5} {:>4} {:>4}  {}",
+                b.bounds[0], b.bounds[1], b.bounds[2], b.bounds[3], b.text
+            );
+        }
+    }
+    Ok(0)
 }
 
 fn finish(what: &str, result: Result<i32, String>) -> ExitCode {

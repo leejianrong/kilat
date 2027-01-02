@@ -26,3 +26,18 @@ jobs:
         run: gh release create "$GITHUB_REF_NAME" dist/* --draft --title "$GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
+  # The zip is an artifact of the run; a person attaches it to the draft release.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p kilat
+      - run: scripts/package-windows.ps1 target/release/kilat.exe dist/kilat-windows
+      - run: Copy-Item LICENSE, NOTICE, README.md dist/kilat-windows
+      - run: Compress-Archive dist/kilat-windows/* dist/kilat-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kilat-windows
+          path: dist/kilat-windows.zip

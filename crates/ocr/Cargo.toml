@@ -1,0 +1,19 @@
+[package]
+name = "kilat-ocr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CPU text detection and recognition (PP-OCR ONNX) for Kilat's element list"
+
+[dependencies]
+kilat-core = { path = "../core", default-features = false }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+ort = "=2.0.0-rc.15"
+sha2 = "0.10"
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls"] }
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true

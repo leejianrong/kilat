@@ -1,3 +1,0 @@
-[target.x86_64-pc-windows-msvc]
-# A clean Windows has no Visual C++ runtime DLLs; without this kilat.exe fails with 0xC0000135.
-rustflags = ["-C", "target-feature=+crt-static"]
