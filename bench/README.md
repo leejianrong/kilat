@@ -13,7 +13,7 @@ make bench ENGINE=rapidocr THREADS="4 8" RUNS=3
 make bench-report                    # markdown table + the verdict from the D0 thresholds
 ```
 
-`KILAT_BENCH_DETECT=1 make bench ENGINE=kilat TAG=detect` runs the Rust icon detector (needs `icon_detect_v3_800.onnx` in `~/.local/share/kilat/models`).
+`KILAT_BENCH_DETECT=1 make bench ENGINE=kilat TAG=detect` runs the Rust icon detector (fetches `icon_detect_v3_800.onnx` on first use).
 
 Engines (`bench/engines/NAME.py`, a class with `run(png) -> {"boxes", "texts"}`): `null` (floor), `truth` (ceiling),
 `rapidocr`, `kilat` (the Rust OCR: build `cargo build --release -p kilat` first), `yolo_onnx` (any YOLO-style ONNX detector: `KILAT_BENCH_MODEL`, `KILAT_BENCH_SIZE`), `llamacpp`
