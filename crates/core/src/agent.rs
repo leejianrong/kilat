@@ -12,8 +12,9 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
 use crate::action::{Action, ActionError, Proposal, Risk, Step};
-use crate::computer::{Computer, ComputerError, Frame};
+use crate::computer::{Computer, ComputerError, Frame, InputAction};
 use crate::geometry::Scale;
+use crate::perceive::{element_action, render, Element, Perceiver};
 use crate::policy::{gate, Gate};
 use crate::provider::{Message, Part, Price, Provider, ProviderError, Role, UsageMeter, Verdict};
 
@@ -55,6 +56,10 @@ pub struct Budget {
 pub struct Live {
     pub steer: Mutex<Vec<String>>,
     pub meter: UsageMeter,
+    /// Lists the screen's elements each step, so the model can act by `id` (ADR-0009).
+    pub perceiver: Option<Box<dyn Perceiver>>,
+    /// Send no screenshot to the model: it works from the element list alone.
+    pub text_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,6 +360,10 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
     // a zoom asked for last step: the box to show enlarged now, and how many looks have not cost a step
     let mut zoom_next: Option<[u32; 4]> = None;
     let mut free_looks = 0u32;
+    // the elements listed at this step (ids are numbered across the whole session and valid for one observation)
+    let mut elements: Vec<Element> = Vec::new();
+    let mut next_id = 0u32;
+    let mut last_shown: Option<Vec<u8>>;
     let mut limiter = Limiter::new(budget.max_actions_per_sec);
     loop {
         if step >= budget.max_steps + free_looks {
@@ -432,10 +441,21 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
             text.push_str(&format!("\nThe user says: {said}"));
             observe(&Event::Steered { step, text: said });
         }
+        let mut listing = None;
+        if let Some(p) = &live.perceiver {
+            elements = p.observe(&frame);
+            for e in &mut elements {
+                next_id += 1;
+                e.id = next_id;
+            }
+            listing = Some(render(&elements, live.text_only));
+        }
+        last_shown = Some(shown.clone());
         turns.push(Turn {
-            image: Some(shown),
+            image: (!live.text_only).then_some(shown),
             text,
             reply: None,
+            listing,
         });
 
         let remaining = budget.max_time.saturating_sub(start.elapsed());
@@ -491,8 +511,18 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
             }
             Err(e) => return finish(step, Halt::Failed(e.to_string()), &mut observe),
         };
+        let mut proposal = proposal;
+        let mut before_click: Option<InputAction> = None;
         let resolved = match (&view, &proposal.action) {
-            (_, Action::Zoom { .. }) if budget.relative_coords => Err(ActionError::NoZoom),
+            (_, Action::Zoom { .. }) if budget.relative_coords || live.text_only => {
+                Err(ActionError::NoZoom)
+            }
+            _ if proposal.id.is_some() => {
+                target(&mut proposal, &elements, &scale).map(|(step, pre)| {
+                    before_click = pre;
+                    step
+                })
+            }
             (Some(v), a) => v.to_frame(a).and_then(|a| a.resolve(&scale)),
             (None, a) => a.resolve(&scale),
         };
@@ -584,7 +614,10 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                         if or_stop(stop, tokio::time::sleep(pause)).await.is_none() {
                             return finish(step, Halt::Stopped, &mut observe);
                         }
-                        before_act = turns.last().and_then(|t| t.image.clone());
+                        before_act = last_shown.clone();
+                        if let Some(click) = &before_click {
+                            let _ = computer.perform(click).await;
+                        }
                         if let Err(e) = computer.perform(&input).await {
                             return finish(
                                 step,
@@ -597,14 +630,20 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                 // The rest of a batch: each action is checked on its own, and the first that cannot run as it stands
                 // (not a plain input, or it needs a person's answer) ends the batch.
                 for extra in then.iter().take_while(|_| performed) {
-                    let input = match extra.action.resolve(&scale) {
-                        Ok(Step::Input(input)) => input,
+                    let mut extra = extra.clone();
+                    let resolved = match extra.id {
+                        Some(_) => target(&mut extra, &elements, &scale),
+                        None => extra.action.resolve(&scale).map(|s| (s, None)),
+                    };
+                    let (input, click_first) = match resolved {
+                        Ok((Step::Input(input), pre)) => (input, pre),
                         _ => {
                             nudge = Some(BATCH_STOPPED);
                             break;
                         }
                     };
-                    match hold_reason(provider, stop, task, &turns, extra, step, &mut observe).await
+                    match hold_reason(provider, stop, task, &turns, &extra, step, &mut observe)
+                        .await
                     {
                         Err(()) => return finish(step, Halt::Stopped, &mut observe),
                         Ok(Some(_)) => {
@@ -617,6 +656,9 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                     if or_stop(stop, tokio::time::sleep(pause)).await.is_none() {
                         return finish(step, Halt::Stopped, &mut observe);
                     }
+                    if let Some(click) = &click_first {
+                        let _ = computer.perform(click).await;
+                    }
                     if let Err(e) = computer.perform(&input).await {
                         return finish(
                             step,
@@ -626,7 +668,7 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                     }
                     observe(&Event::Acted {
                         step,
-                        proposal: extra.clone(),
+                        proposal: extra,
                     });
                 }
                 if let Some(t) = turns.last_mut() {
@@ -716,6 +758,24 @@ struct Turn {
     image: Option<Vec<u8>>,
     text: String,
     reply: Option<String>,
+    /// The element list for this observation. Only the newest turn's list is sent: older ids are dead.
+    listing: Option<String>,
+}
+
+/// Fills in an element's centre for a proposal that names an `id`, and the click that must come first when typing.
+fn target(
+    p: &mut Proposal,
+    elements: &[Element],
+    scale: &Scale,
+) -> Result<(Step, Option<InputAction>), ActionError> {
+    let (action, pre) = element_action(elements, p.id.unwrap_or(0), &p.action)?;
+    p.action = action;
+    let pre = match pre.map(|c| c.resolve(scale)) {
+        Some(Ok(Step::Input(i))) => Some(i),
+        Some(Err(e)) => return Err(e),
+        _ => None,
+    };
+    Ok((p.action.resolve(scale)?, pre))
 }
 
 fn verifier_messages(task: &str, turns: &[Turn], proposal: &Proposal) -> Vec<Message> {
@@ -725,6 +785,9 @@ fn verifier_messages(task: &str, turns: &[Turn], proposal: &Proposal) -> Vec<Mes
     ))];
     if let Some(jpeg) = turns.last().and_then(|t| t.image.clone()) {
         parts.push(Part::Image(jpeg));
+    }
+    if let Some(list) = turns.last().and_then(|t| t.listing.clone()) {
+        parts.push(Part::Text(list));
     }
     vec![Message {
         role: Role::User,
@@ -736,11 +799,12 @@ fn verifier_messages(task: &str, turns: &[Turn], proposal: &Proposal) -> Vec<Mes
 fn retry_turn(turns: &mut Vec<Turn>, reply: String, complaint: String) {
     if let Some(t) = turns.last_mut() {
         t.reply = Some(reply);
-        let image = t.image.take();
+        let (image, listing) = (t.image.take(), t.listing.take());
         turns.push(Turn {
             image,
             text: complaint,
             reply: None,
+            listing,
         });
     }
 }
@@ -808,6 +872,9 @@ fn messages(task: &str, turns: &[Turn]) -> Vec<Message> {
     let first_with_image = turns.len().saturating_sub(FRAMES_KEPT);
     for (i, t) in turns.iter().enumerate() {
         let mut parts = vec![Part::Text(t.text.clone())];
+        if let (Some(list), true) = (&t.listing, i + 1 == turns.len()) {
+            parts[0] = Part::Text(format!("{}\n{list}", t.text));
+        }
         match &t.image {
             Some(jpeg) if i >= first_with_image => parts.push(Part::Image(jpeg.clone())),
             Some(_) => parts.push(Part::Text("(earlier screenshot omitted)".into())),
@@ -947,6 +1014,7 @@ mod tests {
 
     fn prop(risk: Risk, action: Action) -> Proposal {
         Proposal {
+            id: None,
             intent: "because".into(),
             risk,
             action,
@@ -1051,6 +1119,122 @@ mod tests {
             self.last = Some(a.clone());
             Ok(())
         }
+    }
+
+    struct TwoButtons;
+    impl Perceiver for TwoButtons {
+        fn observe(&self, _: &Frame) -> Vec<Element> {
+            let el = |name: &str, x| Element {
+                id: 0,
+                role: "button".into(),
+                name: name.into(),
+                state: String::new(),
+                bounds: [x, 20, 30, 10],
+            };
+            vec![el("Open", 10), el("Save", 60)]
+        }
+    }
+
+    fn by_id(id: u32, action: Action) -> Proposal {
+        Proposal {
+            id: Some(id),
+            ..prop(Risk::None, action)
+        }
+    }
+
+    async fn go_text_only(p: &Scripted) -> (Outcome, FakeComputer, Vec<Event>) {
+        let live = Live {
+            perceiver: Some(Box::new(TwoButtons)),
+            text_only: true,
+            ..Live::default()
+        };
+        let mut computer = FakeComputer { performed: vec![] };
+        let mut events = vec![];
+        let out = run_steered(
+            &mut computer,
+            p,
+            &person(true),
+            &Notify::new(),
+            &live,
+            "do it",
+            budget(),
+            |e| events.push(e.clone()),
+        )
+        .await;
+        (out, computer, events)
+    }
+
+    #[tokio::test]
+    async fn a_model_with_no_image_drives_the_screen_by_element_ids() {
+        let click = Action::Click {
+            x: 0,
+            y: 0,
+            button: MouseButton::Left,
+            double: false,
+        };
+        // step 1 lists Open=1 and Save=2; step 2 lists Open=3 and Save=4: ids are never reused
+        let p = Scripted::new(vec![
+            Ok(by_id(2, click.clone())),
+            Ok(by_id(3, Action::Type { text: "hi".into() })),
+            Ok(done()),
+        ]);
+        let (out, computer, _) = go_text_only(&p).await;
+        assert_eq!(out.halt, Halt::Done("finished".into()));
+        let at = |x| InputAction::Click {
+            x,
+            y: 50,
+            button: MouseButton::Left,
+            count: 1,
+        };
+        // Save's centre is (75, 25) in the frame, (150, 50) on the screen; Open's is (25, 25), (50, 50)
+        assert_eq!(
+            computer.performed,
+            vec![at(150), at(50), InputAction::TypeText("hi".into())]
+        );
+        let seen = p.seen.borrow();
+        let images = seen
+            .iter()
+            .flatten()
+            .flat_map(|m| &m.parts)
+            .filter(|x| matches!(x, Part::Image(_)));
+        assert_eq!(images.count(), 0, "no request may carry an image");
+        let texts: Vec<String> = seen[1]
+            .iter()
+            .flat_map(|m| m.parts.iter())
+            .filter_map(|x| match x {
+                Part::Text(t) => Some(t.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(texts
+            .iter()
+            .any(|t| t.contains("[3] button \"Open\"") && t.contains("[4] button \"Save\"")));
+        assert!(
+            !texts.iter().any(|t| t.contains("[1] button")),
+            "the first list's ids are dead"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stale_or_unknown_id_is_a_complaint_and_the_model_can_try_again() {
+        let click = Action::Click {
+            x: 0,
+            y: 0,
+            button: MouseButton::Left,
+            double: false,
+        };
+        let p = Scripted::new(vec![
+            Ok(by_id(1, click.clone())),
+            Ok(by_id(1, click)),
+            Ok(done()),
+        ]);
+        let (out, computer, events) = go_text_only(&p).await;
+        // step 1 lists ids 1 and 2, so id 1 works; at step 2 the ids are 3 and 4 and id 1 is stale
+        assert_eq!(out.halt, Halt::Done("finished".into()));
+        assert_eq!(computer.performed.len(), 1);
+        assert!(events.iter().any(
+            |e| matches!(e, Event::Invalid { problem, .. } if problem.contains("no element [1]"))
+        ));
     }
 
     #[tokio::test]

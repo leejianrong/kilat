@@ -712,6 +712,7 @@ impl Launch for Scripted {
                 return;
             }
             let proposal = Proposal {
+                id: None,
                 intent: req.task.clone(),
                 risk: kilat_core::Risk::Destructive,
                 action: Action::Done {

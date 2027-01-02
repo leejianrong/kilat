@@ -352,7 +352,7 @@ fn action_tool() -> Value {
             "intent": {"type": "string"},
             "risk": {"type": "string", "enum": ["none", "low", "destructive", "sending", "spending"]},
             "action": {"type": "string", "enum": ["click", "drag", "scroll", "type", "key", "wait", "zoom", "done", "fail", "ask"]},
-            "x": {"type": "integer"}, "y": {"type": "integer"},
+            "x": {"type": "integer"}, "y": {"type": "integer"}, "id": {"type": "integer"},
             "button": {"type": "string", "enum": ["left", "right"]}, "double": {"type": "boolean"},
             "from_x": {"type": "integer"}, "from_y": {"type": "integer"}, "to_x": {"type": "integer"}, "to_y": {"type": "integer"},
             "w": {"type": "integer"}, "h": {"type": "integer"}, "steps": {"type": "integer"}, "text": {"type": "string"}, "keys": {"type": "string"}, "ms": {"type": "integer"},
@@ -381,7 +381,7 @@ fn reply_json(reply: &Value) -> Result<&str, ProviderError> {
 fn parse_reply(reply: &Value) -> Result<Decided, ProviderError> {
     let raw = reply_json(reply)?;
     let proposal =
-        serde_json::from_str(raw).map_err(|e| ProviderError::BadReply(format!("{e}: {raw}")))?;
+        Proposal::parse(raw).map_err(|e| ProviderError::BadReply(format!("{e}: {raw}")))?;
     let message = &reply["choices"][0]["message"];
     let said = ["reasoning_content", "reasoning", "content"]
         .iter()
@@ -394,7 +394,7 @@ fn parse_reply(reply: &Value) -> Result<Decided, ProviderError> {
         .and_then(|v| v["then"].as_array().cloned())
         .unwrap_or_default()
         .into_iter()
-        .map_while(|a| serde_json::from_value::<Proposal>(a).ok())
+        .map_while(|a| Proposal::from_value(a).ok())
         .take(MAX_THEN)
         .collect();
     Ok(Decided {

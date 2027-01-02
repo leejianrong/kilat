@@ -46,6 +46,7 @@ mod tests {
 
     fn p(risk: Risk, action: Action) -> Proposal {
         Proposal {
+            id: None,
             intent: "x".into(),
             risk,
             action,
