@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
-use crate::action::{Action, Proposal, Risk, Step};
+use crate::action::{Action, ActionError, Proposal, Risk, Step};
 use crate::computer::{Computer, ComputerError, Frame};
 use crate::geometry::Scale;
 use crate::policy::{gate, Gate};
@@ -20,6 +20,8 @@ use crate::provider::{Message, Part, Price, Provider, ProviderError, Role, Usage
 /// Consecutive unusable replies tolerated before giving up. Each one is shown back to the model.
 const MAX_INVALID: u32 = 2;
 /// The same click, drag or text this many times in a row earns a nudge. Keys and scrolls repeat on purpose (Down five times).
+/// Zoom looks that do not use up a step, so a closer look never costs the model its budget.
+const MAX_FREE_LOOKS: u32 = 8;
 const REPEAT_NUDGE: u32 = 3;
 const BATCH_STOPPED: &str = "Part of your batch was not run: an action after the first needed a person's answer or was not a plain click, key or text. Look at the screen and continue from there.";
 const NUDGE: &str = "You have sent the same action three times and it did not get you further. Try a different target or route.";
@@ -350,9 +352,12 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
     // the last clicked, dragged or typed action and how many times in a row it was sent
     let mut same: (Option<Action>, u32) = (None, 0);
     let mut nudge: Option<&'static str> = None;
+    // a zoom asked for last step: the box to show enlarged now, and how many looks have not cost a step
+    let mut zoom_next: Option<[u32; 4]> = None;
+    let mut free_looks = 0u32;
     let mut limiter = Limiter::new(budget.max_actions_per_sec);
     loop {
-        if step >= budget.max_steps {
+        if step >= budget.max_steps + free_looks {
             last_look(computer, step, &mut observe).await;
             return finish(step, Halt::StepBudget, &mut observe);
         }
@@ -390,9 +395,17 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
             screen_w: frame.screen_width,
             screen_h: frame.screen_height,
         };
+        // a zoom shows one enlarged box; what is saved and sent is that view, so the coordinates that follow match it
+        let (shown, view) = match zoom_next
+            .take()
+            .and_then(|[x, y, w, h]| crate::zoom::crop(&frame.jpeg, x, y, w, h))
+        {
+            Some((jpeg, view)) => (jpeg, Some(view)),
+            None => (frame.jpeg.clone(), None),
+        };
         observe(&Event::Captured {
             step,
-            jpeg: frame.jpeg.clone(),
+            jpeg: shown.clone(),
         });
         let mut text = observation_text(
             step,
@@ -401,6 +414,10 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
             !turns.is_empty(),
             budget.relative_coords,
         );
+        if let Some(v) = &view {
+            text.push('\n');
+            text.push_str(&v.describe());
+        }
         if let Some(before) = before_act.take() {
             if let Some(change) = crate::diff::compare(&before, &frame.jpeg) {
                 text.push('\n');
@@ -416,7 +433,7 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
             observe(&Event::Steered { step, text: said });
         }
         turns.push(Turn {
-            image: Some(frame.jpeg),
+            image: Some(shown),
             text,
             reply: None,
         });
@@ -474,7 +491,11 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
             }
             Err(e) => return finish(step, Halt::Failed(e.to_string()), &mut observe),
         };
-        let resolved = proposal.action.resolve(&scale);
+        let resolved = match (&view, &proposal.action) {
+            (_, Action::Zoom { .. }) if budget.relative_coords => Err(ActionError::NoZoom),
+            (Some(v), a) => v.to_frame(a).and_then(|a| a.resolve(&scale)),
+            (None, a) => a.resolve(&scale),
+        };
         match resolved {
             Err(problem) => {
                 invalid += 1;
@@ -547,6 +568,10 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                     Step::Ask(question) => {
                         last_look(computer, step, &mut observe).await;
                         return finish(step, Halt::Asked(question), &mut observe);
+                    }
+                    Step::Zoom(rect) => {
+                        zoom_next = Some(rect);
+                        free_looks = (free_looks + 1).min(MAX_FREE_LOOKS);
                     }
                     Step::Wait(d) => {
                         if or_stop(stop, tokio::time::sleep(d)).await.is_none() {
@@ -1002,6 +1027,7 @@ mod tests {
     /// A screen that goes from light to dark once an input has gone out, as JPEGs the diff can read.
     struct Darkens {
         inputs: usize,
+        last: Option<InputAction>,
     }
 
     impl Computer for Darkens {
@@ -1020,8 +1046,9 @@ mod tests {
                 screen_height: 40,
             })
         }
-        async fn perform(&mut self, _: &InputAction) -> Result<(), ComputerError> {
+        async fn perform(&mut self, a: &InputAction) -> Result<(), ComputerError> {
             self.inputs += 1;
+            self.last = Some(a.clone());
             Ok(())
         }
     }
@@ -1031,7 +1058,10 @@ mod tests {
         let p = Scripted::new(vec![Ok(click(5, 5)), Ok(click(5, 5)), Ok(done())]);
         let mut events = vec![];
         run(
-            &mut Darkens { inputs: 0 },
+            &mut Darkens {
+                inputs: 0,
+                last: None,
+            },
             &p,
             &person(true),
             &Notify::new(),
@@ -1135,6 +1165,57 @@ mod tests {
         assert_eq!(computer.performed.len(), 1);
         let next = format!("{:?}", p.seen.borrow()[1].last().unwrap());
         assert!(next.contains("Part of your batch was not run"), "{next}");
+    }
+
+    #[tokio::test]
+    async fn a_zoom_is_a_free_look_and_clicks_in_it_map_back_to_the_screen() {
+        let zoom = prop(
+            Risk::None,
+            Action::Zoom {
+                x: 0,
+                y: 0,
+                w: 32,
+                h: 20,
+            },
+        );
+        let p = Scripted::new(vec![Ok(zoom), Ok(click(48, 30)), Ok(done())]);
+        let mut computer = Darkens {
+            inputs: 0,
+            last: None,
+        };
+        let mut budget = budget();
+        budget.max_steps = 2;
+        let mut events = vec![];
+        let out = run(
+            &mut computer,
+            &p,
+            &person(true),
+            &Notify::new(),
+            "do it",
+            budget,
+            |e| events.push(e.clone()),
+        )
+        .await;
+        assert!(matches!(out.halt, Halt::Done(_)), "{:?}", out.halt);
+        // (48, 30) on the 96 x 60 view of the top-left 32 x 20 is (16, 10) on the screen
+        assert_eq!(
+            computer.last,
+            Some(InputAction::Click {
+                x: 16,
+                y: 10,
+                button: MouseButton::Left,
+                count: 1
+            })
+        );
+        let said = events.iter().find_map(|e| match e {
+            Event::Prompted {
+                step: 2,
+                call,
+                text,
+            } if call == "decide" => Some(text.clone()),
+            _ => None,
+        });
+        assert!(said.unwrap().contains("Zoomed view"));
     }
 
     #[tokio::test]

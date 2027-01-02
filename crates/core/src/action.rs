@@ -55,6 +55,13 @@ pub enum Action {
     Fail {
         reason: String,
     },
+    /// Looks closer: the next observation shows this box of the screen enlarged.
+    Zoom {
+        x: u32,
+        y: u32,
+        w: u32,
+        h: u32,
+    },
     /// Ends the run with a question for the person, for a task that leaves a choice the model cannot settle.
     Ask {
         question: String,
@@ -91,6 +98,8 @@ pub enum Step {
     Done(String),
     Fail(String),
     Ask(String),
+    /// A box of the frame to enlarge for the next observation: x, y, width, height.
+    Zoom([u32; 4]),
 }
 
 /// The message goes back to the model so it can correct itself.
@@ -108,6 +117,10 @@ pub enum ActionError {
     BadScroll,
     #[error("wait must be at most {MAX_WAIT_MS} ms")]
     BadWait,
+    #[error("the zoom box must lie inside the screenshot ({0} x {1}) and be at least 16 px on each side")]
+    BadZoom(u32, u32),
+    #[error("zoom is not available when coordinates are on a relative grid")]
+    NoZoom,
 }
 
 impl Action {
@@ -169,6 +182,12 @@ impl Action {
             Action::Done { summary } => Step::Done(summary.clone()),
             Action::Fail { reason } => Step::Fail(reason.clone()),
             Action::Ask { question } => Step::Ask(question.clone()),
+            Action::Zoom { x, y, w, h } => {
+                if *w < 16 || *h < 16 || x + w > scale.frame_w || y + h > scale.frame_h {
+                    return Err(ActionError::BadZoom(scale.frame_w, scale.frame_h));
+                }
+                Step::Zoom([*x, *y, *w, *h])
+            }
         })
     }
 }
