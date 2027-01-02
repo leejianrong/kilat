@@ -73,7 +73,8 @@ fn steps(trace: &str) -> Value {
             }
             "perceived" => {
                 let ms = ev["raw"]["ocr_ms"].as_u64().unwrap_or(0)
-                    + ev["raw"]["detect_ms"].as_u64().unwrap_or(0);
+                    + ev["raw"]["detect_ms"].as_u64().unwrap_or(0)
+                    + ev["raw"]["tree_ms"].as_u64().unwrap_or(0);
                 pending["seen"] =
                     json!({"elements": ev["elements"].as_array().map_or(0, Vec::len), "ms": ms});
             }

@@ -389,7 +389,7 @@ async fn start(State(app): State<Shared>, Json(mut req): Json<RunRequest>) -> Re
     let mut live = Live::default();
     if req.text_only {
         // Loads the models (a download on the very first run) before the session starts, so a failure is a plain error.
-        match tokio::task::spawn_blocking(|| kilat_ocr::shared_screen(4)).await {
+        match tokio::task::spawn_blocking(|| kilat_ocr::shared_screen(4, tree_source())).await {
             Ok(Ok(screen)) => {
                 live.perceiver = Some(Box::new(screen));
                 live.text_only = true;
@@ -767,6 +767,16 @@ impl Launch for Scripted {
             });
         })
     }
+}
+
+/// The accessibility tree, where the platform has one we read (AT-SPI on Linux). `KILAT_NO_TREE=1` turns it off, to
+/// compare a run with and without it.
+fn tree_source() -> Option<Box<dyn kilat_ocr::tree::TreeSource>> {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("KILAT_NO_TREE").is_none() {
+        return Some(Box::new(kilat_atspi::Atspi));
+    }
+    None
 }
 
 #[cfg(test)]

@@ -1,0 +1,15 @@
+[package]
+name = "kilat-atspi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Reads the AT-SPI accessibility tree of the running Linux desktop for Kilat's element list"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kilat-ocr = { path = "../ocr" }
+atspi = { version = "0.30", default-features = false, features = ["connection", "proxies", "tokio"] }
+tokio = { version = "1", features = ["rt", "time", "macros"] }
+zbus = "5"
+
+[lints]
+workspace = true

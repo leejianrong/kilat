@@ -8,6 +8,7 @@ mod decode;
 mod detect;
 mod merge;
 mod models;
+pub mod tree;
 
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
@@ -161,25 +162,31 @@ impl Perceiver for Ocr {
 pub struct Screen {
     ocr: Ocr,
     detector: Detector,
+    tree: Option<Box<dyn tree::TreeSource>>,
 }
 
 impl Screen {
-    /// Loads both models, fetching them on first use.
-    pub fn load(threads: usize) -> Result<Self, OcrError> {
+    /// Loads both models, fetching them on first use. With a `tree` source, what the platform's accessibility tree can
+    /// confirm on screen replaces the OCR and detector guesses.
+    pub fn load(threads: usize, tree: Option<Box<dyn tree::TreeSource>>) -> Result<Self, OcrError> {
         Ok(Self {
             ocr: Ocr::load(threads)?,
             detector: Detector::load(threads)?,
+            tree,
         })
     }
 }
 
 /// One `Screen` for the whole process: the daemon keeps finished sessions around, and two copies of both models would
 /// cost about 3 GB. The first call loads it; later calls share it (their `threads` is ignored).
-pub fn shared_screen(threads: usize) -> Result<SharedScreen, OcrError> {
+pub fn shared_screen(
+    threads: usize,
+    tree: Option<Box<dyn tree::TreeSource>>,
+) -> Result<SharedScreen, OcrError> {
     static SCREEN: Mutex<Option<std::sync::Arc<Screen>>> = Mutex::new(None);
     let mut slot = SCREEN.lock().unwrap();
     if slot.is_none() {
-        *slot = Some(std::sync::Arc::new(Screen::load(threads)?));
+        *slot = Some(std::sync::Arc::new(Screen::load(threads, tree)?));
     }
     Ok(SharedScreen(slot.clone().unwrap()))
 }
@@ -211,7 +218,14 @@ impl Perceiver for Screen {
         let t = std::time::Instant::now();
         let icons = self.detector.detect(&img).unwrap_or_default();
         let detect_ms = t.elapsed().as_millis() as u64;
-        let elements = compose(&texts, &icons, img.width(), img.height());
+        let mut elements = compose(&texts, &icons, img.width(), img.height());
+        let t = std::time::Instant::now();
+        let tree_nodes = self.tree.as_ref().and_then(|s| s.read()).map(|tr| {
+            let n = tr.nodes.len();
+            elements = tree::merge_tree(&tr, std::mem::take(&mut elements));
+            n
+        });
+        let tree_ms = t.elapsed().as_millis() as u64;
         let raw = Raw {
             ocr: texts
                 .iter()
@@ -231,6 +245,8 @@ impl Perceiver for Screen {
                 .collect(),
             ocr_ms,
             detect_ms,
+            tree_ms,
+            tree_nodes,
         };
         (elements, Some(raw))
     }
