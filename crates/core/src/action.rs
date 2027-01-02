@@ -96,8 +96,8 @@ pub enum Step {
 /// The message goes back to the model so it can correct itself.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ActionError {
-    #[error("point ({0}, {1}) is outside the screenshot")]
-    OutOfBounds(u32, u32),
+    #[error("point ({0}, {1}) is outside the screenshot; x must be 0 to {2} and y 0 to {3}")]
+    OutOfBounds(u32, u32, u32, u32),
     #[error("text must be 1 to {MAX_TYPE_CHARS} characters")]
     BadText,
     #[error(
@@ -112,7 +112,14 @@ pub enum ActionError {
 
 impl Action {
     pub fn resolve(&self, scale: &Scale) -> Result<Step, ActionError> {
-        let point = |x: u32, y: u32| scale.to_screen(x, y).ok_or(ActionError::OutOfBounds(x, y));
+        let point = |x: u32, y: u32| {
+            scale.to_screen(x, y).ok_or(ActionError::OutOfBounds(
+                x,
+                y,
+                scale.frame_w.saturating_sub(1),
+                scale.frame_h.saturating_sub(1),
+            ))
+        };
         Ok(match self {
             Action::Click {
                 x,
@@ -240,11 +247,11 @@ mod tests {
         let err = parse(r#"{"action":"click","x":1000,"y":0}"#)
             .resolve(&scale())
             .unwrap_err();
-        assert_eq!(err, ActionError::OutOfBounds(1000, 0));
+        assert_eq!(err, ActionError::OutOfBounds(1000, 0, 999, 499));
         let drag = r#"{"action":"drag","from_x":0,"from_y":0,"to_x":5,"to_y":999}"#;
         assert_eq!(
             parse(drag).resolve(&scale()).unwrap_err(),
-            ActionError::OutOfBounds(5, 999)
+            ActionError::OutOfBounds(5, 999, 999, 499)
         );
     }
 
