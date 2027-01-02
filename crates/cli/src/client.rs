@@ -469,6 +469,7 @@ mod tests {
             max_cost: None,
             price: None,
             debrief: false,
+            text_only: false,
             limits: Default::default(),
             api_key: None,
         };

@@ -8,5 +8,11 @@ edition = "2021"
 license = "Apache-2.0"
 
 
+# Debug builds run in the VM: the image crate's resize and the OCR decode loops are unusably slow unoptimised.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.kilat-ocr]
+opt-level = 3
+
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

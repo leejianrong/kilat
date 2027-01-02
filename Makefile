@@ -100,8 +100,8 @@ vm-eval: build ## app eval suite on the VM (SUITE=suite-apps or suite-hard): fak
 vm-record: build ## replay the recorded Calculator run against a pinned semula image (make vm-record MODE=record to record anew)
 	testenv/vm_semula.sh $(or $(MODE),replay)
 
-vm-haiku: build ## first cut before paid runs: kilat in the VM with a Haiku subagent as the model via semula: make vm-haiku TASKS="h7 x4"
-	testenv/vm_haiku.sh "$(TASKS)"
+vm-haiku: build ## first cut before paid runs: kilat in the VM with a Haiku subagent as the model via semula: make vm-haiku TASKS="h7 x4" [TEXT_ONLY=1 for no image]
+	TEXT_ONLY=$(TEXT_ONLY) testenv/vm_haiku.sh "$(TASKS)"
 
 vm-matrix: build ## score models on the VM app suite, one boot: make vm-matrix MODELS="deepseek/deepseek-v4.1-flash-1214 qwen/qwen4-35b-a3b" REPEAT=3
 	REPEAT=$(or $(REPEAT),3) testenv/vm_matrix.sh $(MODELS)

@@ -62,6 +62,10 @@ pub enum Action {
         w: u32,
         h: u32,
     },
+    /// Text mode: the next list shows only this region (one of `perceive::REGIONS`), in full; "all" shows everything.
+    Focus {
+        region: String,
+    },
     /// Ends the run with a question for the person, for a task that leaves a choice the model cannot settle.
     Ask {
         question: String,
@@ -124,6 +128,8 @@ pub enum Step {
     Ask(String),
     /// A box of the frame to enlarge for the next observation: x, y, width, height.
     Zoom([u32; 4]),
+    /// A region name for the next element list, or "all".
+    Focus(String),
 }
 
 /// The message goes back to the model so it can correct itself.
@@ -141,6 +147,12 @@ pub enum ActionError {
     BadScroll,
     #[error("wait must be at most {MAX_WAIT_MS} ms")]
     BadWait,
+    #[error(
+        "no such region \"{0}\"; use one of: dialog, banner, top strip, left column, main area, bottom strip, all"
+    )]
+    BadRegion(String),
+    #[error("focus needs the element list, which this run does not have")]
+    NoFocus,
     #[error("the zoom box must lie inside the screenshot ({0} x {1}) and be at least 16 px on each side")]
     BadZoom(u32, u32),
     #[error(
@@ -212,6 +224,13 @@ impl Action {
             Action::Done { summary } => Step::Done(summary.clone()),
             Action::Fail { reason } => Step::Fail(reason.clone()),
             Action::Ask { question } => Step::Ask(question.clone()),
+            Action::Focus { region } => {
+                let r = region.trim().to_lowercase();
+                if r != "all" && !crate::perceive::REGIONS.contains(&r.as_str()) {
+                    return Err(ActionError::BadRegion(region.clone()));
+                }
+                Step::Focus(r)
+            }
             Action::Zoom { x, y, w, h } => {
                 if *w < 16 || *h < 16 || x + w > scale.frame_w || y + h > scale.frame_h {
                     return Err(ActionError::BadZoom(scale.frame_w, scale.frame_h));

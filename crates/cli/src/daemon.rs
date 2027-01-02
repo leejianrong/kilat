@@ -90,6 +90,9 @@ pub struct RunRequest {
     /// Ask the model how the run went once it ends (`kilat eval --debrief`).
     #[serde(default)]
     pub debrief: bool,
+    /// Send the model an element list read off the screen (OCR and detector, on this machine) and no screenshot.
+    #[serde(default)]
+    pub text_only: bool,
     #[serde(flatten)]
     pub limits: Limits,
     #[serde(skip)]
@@ -113,6 +116,7 @@ impl RunRequest {
             model: self.model.clone(),
             api_key: self.api_key.clone(),
             tool_calls: !self.no_tools,
+            text_only: self.text_only,
             timeout: Duration::from_secs(60),
         }
     }
@@ -147,7 +151,13 @@ pub struct Session {
 }
 
 impl Session {
-    fn new(id: String, task: String, fence: Arc<Fence>, price: Option<Price>) -> Arc<Session> {
+    fn new(
+        id: String,
+        task: String,
+        fence: Arc<Fence>,
+        price: Option<Price>,
+        live: Live,
+    ) -> Arc<Session> {
         Arc::new(Session {
             id,
             task,
@@ -156,7 +166,7 @@ impl Session {
             ended: AtomicBool::new(false),
             stop: Notify::new(),
             pending: Mutex::new(None),
-            live: Live::default(),
+            live,
             fence,
             price,
         })
@@ -376,6 +386,20 @@ async fn start(State(app): State<Shared>, Json(mut req): Json<RunRequest>) -> Re
             Err(e) => return error(StatusCode::SERVICE_UNAVAILABLE, &e),
         }
     }
+    let mut live = Live::default();
+    if req.text_only {
+        // Loads the models (a download on the very first run) before the session starts, so a failure is a plain error.
+        match tokio::task::spawn_blocking(|| kilat_ocr::shared_screen(4)).await {
+            Ok(Ok(screen)) => {
+                live.perceiver = Some(Box::new(screen));
+                live.text_only = true;
+            }
+            Ok(Err(e)) => {
+                return error(StatusCode::SERVICE_UNAVAILABLE, &format!("text mode: {e}"))
+            }
+            Err(e) => return error(StatusCode::SERVICE_UNAVAILABLE, &format!("text mode: {e}")),
+        }
+    }
     let session = {
         let mut active = app.active.lock().unwrap();
         if let Some(s) = active.as_ref().filter(|s| !s.ended()) {
@@ -393,6 +417,7 @@ async fn start(State(app): State<Shared>, Json(mut req): Json<RunRequest>) -> Re
             req.task.clone(),
             app.fence.clone(),
             req.price,
+            live,
         );
         *active = Some(s.clone());
         all.push(s.clone());

@@ -150,8 +150,55 @@ impl Perceiver for Ocr {
                 role: "text".into(),
                 name: b.text,
                 state: String::new(),
+                region: String::new(),
                 bounds: b.bounds,
             })
             .collect()
+    }
+}
+
+/// Everything Kilat can read off a screen without a model: text and controls, merged into one element list.
+pub struct Screen {
+    ocr: Ocr,
+    detector: Detector,
+}
+
+impl Screen {
+    /// Loads both models, fetching them on first use.
+    pub fn load(threads: usize) -> Result<Self, OcrError> {
+        Ok(Self {
+            ocr: Ocr::load(threads)?,
+            detector: Detector::load(threads)?,
+        })
+    }
+}
+
+/// One `Screen` for the whole process: the daemon keeps finished sessions around, and two copies of both models would
+/// cost about 3 GB. The first call loads it; later calls share it (their `threads` is ignored).
+pub fn shared_screen(threads: usize) -> Result<SharedScreen, OcrError> {
+    static SCREEN: Mutex<Option<std::sync::Arc<Screen>>> = Mutex::new(None);
+    let mut slot = SCREEN.lock().unwrap();
+    if slot.is_none() {
+        *slot = Some(std::sync::Arc::new(Screen::load(threads)?));
+    }
+    Ok(SharedScreen(slot.clone().unwrap()))
+}
+
+pub struct SharedScreen(std::sync::Arc<Screen>);
+
+impl Perceiver for SharedScreen {
+    fn observe(&self, frame: &Frame) -> Vec<Element> {
+        self.0.observe(frame)
+    }
+}
+
+impl Perceiver for Screen {
+    fn observe(&self, frame: &Frame) -> Vec<Element> {
+        let Ok(img) = decode_image(&frame.jpeg) else {
+            return Vec::new();
+        };
+        let texts = self.ocr.read(&img).unwrap_or_default();
+        let icons = self.detector.detect(&img).unwrap_or_default();
+        compose(&texts, &icons, img.width(), img.height())
     }
 }

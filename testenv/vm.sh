@@ -47,7 +47,14 @@ stage() { # copy the host's kilat build and the helper scripts into the guest, a
   [ -x "$ROOT/target/debug/kilat" ] || { echo "build kilat first (make build)" >&2; return 1; }
   scp -qr -i "$D/id_ed25519" -P 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
     "$ROOT/target/debug/kilat" "$ROOT"/testenv/{vm_setup.sh,atspi.py,atspi_extents.py,press.py,suite-apps.json,suite-hard.json,check_office.py,check_tasks.py,mail_seed.py,oracle_mail.py,pages_server.py,pages} "$ROOT"/bench/xframes.sh kilat@127.0.0.1:/tmp/
+  # text mode reads the screen with OCR and a detector: give the guest the models the host already has (no download there)
+  local models=${KILAT_MODELS_DIR:-$HOME/.local/share/kilat/models}
+  if [ -d "$models" ]; then
+    "${SSH[@]}" 'mkdir -p /tmp/models'
+    scp -qr -i "$D/id_ed25519" -P 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "$models"/. kilat@127.0.0.1:/tmp/models/
+  fi
   "${SSH[@]}" 'chmod +x /tmp/kilat /tmp/*.sh /tmp/*.py; cat > /tmp/env.sh' <<'EOT'
+export KILAT_MODELS_DIR=/tmp/models
 export XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WAYLAND_DISPLAY=wayland-0 XDG_STATE_HOME=/tmp/state XDG_CURRENT_DESKTOP=ubuntu:GNOME # Settings refuses to start without it
 if grep -q '^WaylandEnable=false' /etc/gdm3/custom.conf; then unset WAYLAND_DISPLAY; export DISPLAY=:0 XDG_SESSION_TYPE=x11 XAUTHORITY=/run/user/1000/gdm/Xauthority; fi
 EOT
