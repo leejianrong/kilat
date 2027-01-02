@@ -146,6 +146,7 @@ fn sessions(run: &Path) -> Vec<Value> {
             o.insert("task_id".into(), r["id"].clone());
             o.insert("class".into(), r["class"].clone());
             o.insert("passed".into(), r["passed"].clone());
+            o.insert("check".into(), r["check"].clone());
         }
     }
     list
@@ -270,6 +271,23 @@ mod tests {
             (Some(12), Some(1100))
         );
         assert!(s[0]["change"].is_null());
+    }
+
+    #[test]
+    fn a_failed_check_reaches_the_run_list() {
+        let root = std::env::temp_dir().join(format!("kilat-dash-chk-{}", std::process::id()));
+        let dir = root.join("sessions/7");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("trace.jsonl"), TRACE).unwrap();
+        std::fs::write(
+            root.join("results.json"),
+            r#"{"runs":[[{"id":"h1","class":"step cap","passed":false,"check":"no sales.xlsx in Documents"}]]}"#,
+        )
+        .unwrap();
+        let list = sessions(&root);
+        assert_eq!(list[0]["check"], "no sales.xlsx in Documents");
+        assert_eq!(list[0]["passed"], false);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
