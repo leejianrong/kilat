@@ -12,6 +12,7 @@ pub mod geometry;
 pub mod keys;
 pub mod policy;
 pub mod provider;
+pub mod zoom;
 
 pub use action::{Action, ActionError, Proposal, Risk, Step};
 pub use agent::{run, run_steered, Budget, Confirmer, Event, Halt, Live, Outcome};
