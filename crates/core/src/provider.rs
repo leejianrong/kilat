@@ -30,7 +30,10 @@ it ends the run and the person answers, so ask before an action you could not un
 To save steps, when you are sure what the screen will show in between (click a field, type, press Enter), you may add \"then\": up to three more action objects, each with its own intent and risk; they run in order and stop if one needs a person's answer. \
 You may add \"plan\": one line on what is done and what comes next; it stays in your history after old screenshots are dropped. \
 Example: {\"intent\":\"open the menu\",\"risk\":\"none\",\"action\":\"click\",\"x\":10,\"y\":20}. \
-Click a text field before typing into it. Check the next screenshot to confirm each action worked.";
+Click a text field before typing into it. Check the next screenshot to confirm each action worked. \
+First-run tips, restore-session prompts, release-note banners, cookie notices and update offers are not the task: close them with their \
+own close button or Escape unless the task needs them. A Save As dialog has a file-type filter that can hide or change the file you mean: \
+check it matches the name you type. If a click seems to have done nothing, read what changed before repeating it.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -146,6 +149,9 @@ pub struct Decided {
     pub then: Vec<Proposal>,
 }
 
+/// The most of the person's tips file that is sent.
+const MAX_TIPS_CHARS: usize = 2000;
+
 /// Actions after the first that one reply may carry.
 pub const MAX_THEN: usize = 3;
 
@@ -188,6 +194,8 @@ pub struct OpenAiProvider {
     cfg: OpenAiConfig,
     http: reqwest::Client,
     meter: UsageMeter,
+    /// The person's own notes, from the file named by `KILAT_TIPS_FILE`, added to the system prompt.
+    tips: String,
 }
 
 impl OpenAiProvider {
@@ -196,10 +204,17 @@ impl OpenAiProvider {
             .timeout(cfg.timeout)
             .build()
             .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
+        let tips = std::env::var_os("KILAT_TIPS_FILE")
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .map(|t| t.chars().take(MAX_TIPS_CHARS).collect::<String>())
+            .filter(|t| !t.trim().is_empty())
+            .map(|t| format!("\nNotes from the person about this computer:\n{t}"))
+            .unwrap_or_default();
         Ok(Self {
             cfg,
             http,
             meter: UsageMeter::default(),
+            tips,
         })
     }
 
@@ -272,7 +287,7 @@ impl OpenAiProvider {
 impl Provider for OpenAiProvider {
     async fn decide(&self, messages: &[Message]) -> Result<Decided, ProviderError> {
         let reply = self
-            .ask(&self.request_body(SYSTEM_PROMPT, messages, true))
+            .ask(&self.request_body(&format!("{SYSTEM_PROMPT}{}", self.tips), messages, true))
             .await?;
         parse_reply(&reply)
     }
@@ -539,6 +554,23 @@ mod tests {
         // A text-only reply is its own raw text: no duplicate as "reasoning".
         let text: Value = serde_json::from_str(&text_reply(args)).unwrap();
         assert_eq!(parse_reply(&text).unwrap().reasoning, None);
+    }
+
+    #[test]
+    fn the_built_in_tips_name_no_task_file_or_app() {
+        let tips = &SYSTEM_PROMPT[SYSTEM_PROMPT.find("First-run tips").unwrap()..];
+        for word in [
+            "csv",
+            "xlsx",
+            "Calc",
+            "LibreOffice",
+            "Thunderbird",
+            "Firefox",
+            "report",
+            "sales",
+        ] {
+            assert!(!tips.contains(word), "tips must stay generic: {word}");
+        }
     }
 
     #[test]

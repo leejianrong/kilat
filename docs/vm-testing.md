@@ -305,3 +305,9 @@ A session's `trace.jsonl` holds the system prompt (first line), each step's requ
 decide call, the whole conversation for a safety check; screenshots are `[screenshot]`), the model's raw reply, its reasoning when
 the provider returns any, tokens, timings and the safety verdict. The frames sit beside it as `step-N.jpg`. Screenshots stay out of
 git: `make archive-runs` tars `dist/haiku` and `dist/runs` into `dist/archive/`.
+
+## Tips for the model
+
+The system prompt ends with a few generic tips (close first-run and cookie banners, check the Save As file-type filter). A person can add
+their own by pointing `KILAT_TIPS_FILE` at a text file; the first 2000 characters are sent as notes about their computer. Keep
+the built-in tips generic: a test fails if they name an app or a suite file, so the hard suite measures the model and not the tips.
