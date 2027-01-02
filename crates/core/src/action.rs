@@ -86,8 +86,32 @@ pub enum Risk {
 pub struct Proposal {
     pub intent: String,
     pub risk: Risk,
+    /// An element of the latest list to act on instead of `x` and `y` (click, type, scroll); see [`crate::perceive`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<u32>,
     #[serde(flatten)]
     pub action: Action,
+}
+
+impl Proposal {
+    /// Reads a model's JSON. A click or scroll that names an `id` needs no point, so it gets a placeholder the loop replaces.
+    pub fn from_value(mut v: serde_json::Value) -> Result<Self, serde_json::Error> {
+        if let Some(o) = v.as_object_mut() {
+            let pointer = matches!(
+                o.get("action").and_then(|a| a.as_str()),
+                Some("click" | "scroll")
+            );
+            if pointer && o.contains_key("id") {
+                o.entry("x").or_insert(0.into());
+                o.entry("y").or_insert(0.into());
+            }
+        }
+        serde_json::from_value(v)
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, serde_json::Error> {
+        Self::from_value(serde_json::from_str(raw)?)
+    }
 }
 
 /// A checked action, ready for the loop to carry out.
@@ -119,8 +143,14 @@ pub enum ActionError {
     BadWait,
     #[error("the zoom box must lie inside the screenshot ({0} x {1}) and be at least 16 px on each side")]
     BadZoom(u32, u32),
-    #[error("zoom is not available when coordinates are on a relative grid")]
+    #[error(
+        "zoom is not available when coordinates are on a relative grid or there is no screenshot"
+    )]
     NoZoom,
+    #[error("there is no element [{0}] in the latest list; ids belong to one step, so use one from the list you were just given, or x and y")]
+    NoElement(u32),
+    #[error("only click, type and scroll accept an id")]
+    IdNotHere,
 }
 
 impl Action {

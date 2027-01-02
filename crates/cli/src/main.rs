@@ -722,6 +722,7 @@ mod tests {
     #[test]
     fn step_lines_name_the_outcome() {
         let click = Proposal {
+            id: None,
             intent: "open it".into(),
             risk: kilat_core::Risk::None,
             action: Action::Click {
