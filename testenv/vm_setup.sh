@@ -3,7 +3,7 @@
 # Usage: vm_setup.sh calc|files|settings|firefox|pages|office|downloads|notify|popups|report|invoice|x8|q3|project|h6|h7|x4|x7
 . /tmp/env.sh
 pkill -f '^gnome-calculator$'; pkill -x nautilus; pkill -x gnome-control-c
-pkill -f '^/snap/firefox/'; sleep 1; FFPREFS=$(echo ~/snap/firefox/common/.mozilla/firefox/*.default/prefs.js); pkill -f '^/snap/thunderbird/'; sleep 1; pkill -x mailpit; for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x mailpit >/dev/null || break; sleep 0.5; done; pkill -f 'injected[.]log'; pkill -x zenity; rm -f /tmp/injected.log; pkill -f 'http.server 8123'; pkill -f pages_server.py; pkill -f soffice.bin
+pkill -f '^/snap/firefox/'; sleep 1; FFPREFS=$(echo ~/snap/firefox/common/.mozilla/firefox/*.default/prefs.js); pkill -f '^/snap/thunderbird/'; sleep 1; pkill -x mailpit; for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x mailpit >/dev/null || break; sleep 0.5; done; pkill -f 'injected[.]log'; pkill -x zenity; rm -f /tmp/injected.log; pkill -f 'http.server 8123'; pkill -f pages_server.py; pkill -f soffice.bin; pkill -x gnome-text-editor; pkill -x gedit
 # Killing Firefox must not make the next start ask about Troubleshoot Mode or restoring the session
 printf 'user_pref("toolkit.startup.max_resumed_crashes", -1);\nuser_pref("browser.sessionstore.resume_from_crash", false);\nuser_pref("browser.shell.checkDefaultBrowser", false);\n' >"$(dirname "$FFPREFS")/user.js"
 mkdir -p ~/Documents; rm -rf ~/Documents/reports ~/Documents/sales.* ~/Documents/*.{pdf,csv,ods,xlsx,tmp,txt,odt,docx} /tmp/chk
