@@ -437,6 +437,8 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
         let (proposal, reply) = match decided {
             Ok(d) => {
                 let now = live.meter.snapshot();
+                // the reply as the model wrote it goes back into its history, so a `plan` note survives when old screenshots drop
+                let text = d.raw.clone();
                 observe(&Event::Decided {
                     step,
                     prompt_tokens: now.prompt_tokens - spent.prompt_tokens,
@@ -444,7 +446,6 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                     raw: d.raw,
                     reasoning: d.reasoning,
                 });
-                let text = serde_json::to_string(&d.proposal).unwrap_or_default();
                 (d.proposal, text)
             }
             Err(ProviderError::BadReply(text)) => {
@@ -1034,6 +1035,16 @@ mod tests {
             .collect();
         assert!(!seen[2].contains("same action"), "{}", seen[2]);
         assert!(seen[3].contains("same action three times"), "{}", seen[3]);
+    }
+
+    #[tokio::test]
+    async fn the_model_s_own_reply_stays_in_its_history() {
+        let mut said = click(5, 5);
+        said.intent = "open the menu".into();
+        let p = Scripted::new(vec![Ok(said), Ok(done())]);
+        let (_, _, _) = go(&p, budget()).await;
+        let second = p.seen.borrow()[1].clone();
+        assert!(format!("{second:?}").contains("open the menu"));
     }
 
     #[tokio::test]
