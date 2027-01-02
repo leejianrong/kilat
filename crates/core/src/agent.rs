@@ -451,12 +451,13 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                         &mut observe,
                     );
                 }
-                retry_turn(
-                    &mut turns,
-                    text,
-                    "That reply was not a valid action. Reply with exactly one JSON action object."
-                        .into(),
+                let complaint = format!(
+                    "That reply was not a valid action ({}). Reply with exactly one JSON object: intent, risk (none, low, \
+                     destructive, sending or spending) and action (click, drag, scroll, type, key, wait, done, fail or ask) \
+                     with that action's fields.",
+                    why(&text)
                 );
+                retry_turn(&mut turns, text, complaint);
                 continue;
             }
             Err(e) => return finish(step, Halt::Failed(e.to_string()), &mut observe),
@@ -665,6 +666,13 @@ fn observation_text(step: u32, w: u32, h: u32, follow_up: bool, relative: bool) 
     } else {
         format!("Screenshot{}.{hint}", &shot["screenshot".len()..])
     }
+}
+
+/// What was wrong with an unusable reply: the parser's own words (they name the missing field or the valid choices), not the
+/// reply itself.
+fn why(bad_reply: &str) -> &str {
+    let cut = bad_reply.find(": {").unwrap_or(bad_reply.len().min(160));
+    &bad_reply[..bad_reply.floor_char_boundary(cut)]
 }
 
 /// The messages as plain text for the trace: one `role: text` line each, images as `[screenshot]`.
@@ -952,6 +960,15 @@ mod tests {
         assert!(!seen[0].contains("changed"), "{}", seen[0]);
         assert!(seen[1].contains("of the screen changed"), "{}", seen[1]);
         assert!(seen[2].contains("did not visibly change"), "{}", seen[2]);
+    }
+
+    #[test]
+    fn an_unusable_reply_is_explained_by_the_parser_not_echoed() {
+        assert_eq!(
+            why("missing field `risk` at line 1 column 20: {\"intent\":\"x\"}"),
+            "missing field `risk` at line 1 column 20"
+        );
+        assert!(why(&"x".repeat(500)).len() <= 160);
     }
 
     #[tokio::test]
