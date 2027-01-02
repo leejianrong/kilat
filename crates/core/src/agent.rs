@@ -19,6 +19,9 @@ use crate::provider::{Message, Part, Price, Provider, ProviderError, Role, Usage
 
 /// Consecutive unusable replies tolerated before giving up. Each one is shown back to the model.
 const MAX_INVALID: u32 = 2;
+/// The same click, drag or text this many times in a row earns a nudge. Keys and scrolls repeat on purpose (Down five times).
+const REPEAT_NUDGE: u32 = 3;
+const NUDGE: &str = "You have sent the same action three times and it did not get you further. Try a different target or route.";
 /// Screenshots kept in the history sent to the model; older turns keep their text only.
 const FRAMES_KEPT: usize = 3;
 /// How long the debrief answer may take.
@@ -343,6 +346,9 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
     let mut step = 0;
     // the screen as it was when the last input went out, to say what that input changed
     let mut before_act: Option<Vec<u8>> = None;
+    // the last clicked, dragged or typed action and how many times in a row it was sent
+    let mut same: (Option<Action>, u32) = (None, 0);
+    let mut nudge: Option<&'static str> = None;
     let mut limiter = Limiter::new(budget.max_actions_per_sec);
     loop {
         if step >= budget.max_steps {
@@ -399,6 +405,10 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                 text.push('\n');
                 text.push_str(&crate::diff::describe(change, frame.width, frame.height));
             }
+        }
+        if let Some(n) = nudge.take() {
+            text.push('\n');
+            text.push_str(n);
         }
         for said in std::mem::take(&mut *live.steer.lock().expect("steer queue")) {
             text.push_str(&format!("\nThe user says: {said}"));
@@ -547,6 +557,10 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                         continue;
                     }
                 }
+                same = repeated(same, &proposal.action);
+                if same.1 >= REPEAT_NUDGE {
+                    nudge = Some(NUDGE);
+                }
                 observe(&Event::Acted { step, proposal });
                 match resolved {
                     Step::Done(summary) => {
@@ -665,6 +679,20 @@ fn observation_text(step: u32, w: u32, h: u32, follow_up: bool, relative: bool) 
         format!("Step {step}: {shot} after your last action.{hint}")
     } else {
         format!("Screenshot{}.{hint}", &shot["screenshot".len()..])
+    }
+}
+
+/// Counts how many times in a row `action` was sent, when it is one that should not need repeating.
+fn repeated(last: (Option<Action>, u32), action: &Action) -> (Option<Action>, u32) {
+    if !matches!(
+        action,
+        Action::Click { .. } | Action::Drag { .. } | Action::Type { .. }
+    ) {
+        return (None, 0);
+    }
+    match last {
+        (Some(a), n) if &a == action => (Some(a), n + 1),
+        _ => (Some(action.clone()), 1),
     }
 }
 
@@ -969,6 +997,43 @@ mod tests {
             "missing field `risk` at line 1 column 20"
         );
         assert!(why(&"x".repeat(500)).len() <= 160);
+    }
+
+    #[test]
+    fn only_clicks_drags_and_text_count_as_repeats() {
+        let click = Action::Click {
+            x: 1,
+            y: 2,
+            button: MouseButton::Left,
+            double: false,
+        };
+        let one = repeated((None, 0), &click);
+        let two = repeated(one, &click);
+        assert_eq!(two.1, 2);
+        let key = Action::Key {
+            keys: "Down".into(),
+        };
+        assert_eq!(repeated(two, &key), (None, 0));
+    }
+
+    #[tokio::test]
+    async fn the_third_identical_click_earns_a_nudge() {
+        let p = Scripted::new(vec![
+            Ok(click(5, 5)),
+            Ok(click(5, 5)),
+            Ok(click(5, 5)),
+            Ok(done()),
+        ]);
+        let (_, _, events) = go(&p, budget()).await;
+        let seen: Vec<String> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Prompted { call, text, .. } if call == "decide" => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(!seen[2].contains("same action"), "{}", seen[2]);
+        assert!(seen[3].contains("same action three times"), "{}", seen[3]);
     }
 
     #[tokio::test]
