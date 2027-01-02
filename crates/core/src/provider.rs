@@ -27,6 +27,7 @@ Actions: {\"action\":\"click\",\"x\":N,\"y\":N,\"button\":\"left|right\",\"doubl
 {\"action\":\"done\",\"summary\":\"...\"} when the task is finished, {\"action\":\"fail\",\"reason\":\"...\"} if it cannot be done, \
 {\"action\":\"ask\",\"question\":\"...\"} if the task leaves a choice you cannot settle from the screen (two things fit, a detail is missing): \
 it ends the run and the person answers, so ask before an action you could not undo rather than guess. \
+To save steps, when you are sure what the screen will show in between (click a field, type, press Enter), you may add \"then\": up to three more action objects, each with its own intent and risk; they run in order and stop if one needs a person's answer. \
 You may add \"plan\": one line on what is done and what comes next; it stays in your history after old screenshots are dropped. \
 Example: {\"intent\":\"open the menu\",\"risk\":\"none\",\"action\":\"click\",\"x\":10,\"y\":20}. \
 Click a text field before typing into it. Check the next screenshot to confirm each action worked.";
@@ -141,7 +142,12 @@ pub struct Decided {
     pub raw: String,
     /// Reasoning fields and any prose beside the action, when the endpoint returned them.
     pub reasoning: Option<String>,
+    /// Further actions in the same reply (`then`), to run one after the other without a new screenshot.
+    pub then: Vec<Proposal>,
 }
+
+/// Actions after the first that one reply may carry.
+pub const MAX_THEN: usize = 3;
 
 #[allow(async_fn_in_trait)]
 pub trait Provider {
@@ -335,7 +341,8 @@ fn action_tool() -> Value {
             "button": {"type": "string", "enum": ["left", "right"]}, "double": {"type": "boolean"},
             "from_x": {"type": "integer"}, "from_y": {"type": "integer"}, "to_x": {"type": "integer"}, "to_y": {"type": "integer"},
             "steps": {"type": "integer"}, "text": {"type": "string"}, "keys": {"type": "string"}, "ms": {"type": "integer"},
-            "plan": {"type": "string"}, "summary": {"type": "string"}, "reason": {"type": "string"}, "question": {"type": "string"}
+            "plan": {"type": "string"},
+            "then": {"type": "array", "maxItems": 3, "items": {"type": "object"}}, "summary": {"type": "string"}, "reason": {"type": "string"}, "question": {"type": "string"}
         }}
     }})
 }
@@ -367,10 +374,19 @@ fn parse_reply(reply: &Value) -> Result<Decided, ProviderError> {
         .filter(|t| !t.trim().is_empty() && !t.contains(raw))
         .collect::<Vec<_>>()
         .join("\n---\n");
+    let then = serde_json::from_str::<Value>(raw)
+        .ok()
+        .and_then(|v| v["then"].as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .map_while(|a| serde_json::from_value::<Proposal>(a).ok())
+        .take(MAX_THEN)
+        .collect();
     Ok(Decided {
         proposal,
         raw: raw.to_owned(),
         reasoning: (!said.is_empty()).then_some(said),
+        then,
     })
 }
 
@@ -523,6 +539,19 @@ mod tests {
         // A text-only reply is its own raw text: no duplicate as "reasoning".
         let text: Value = serde_json::from_str(&text_reply(args)).unwrap();
         assert_eq!(parse_reply(&text).unwrap().reasoning, None);
+    }
+
+    #[test]
+    fn a_reply_may_carry_up_to_three_more_actions_and_stops_at_a_bad_one() {
+        let one = r#"{"intent":"b","risk":"low","action":"key","keys":"Enter"}"#;
+        let args = format!(
+            r#"{{"intent":"a","risk":"none","action":"wait","ms":5,"then":[{one},{one},{{"bad":1}},{one}]}}"#
+        );
+        let d = parse_reply(&serde_json::from_str(&text_reply(&args)).unwrap()).unwrap();
+        assert_eq!(d.then.len(), 2);
+        let long = args.replace(r#"{"bad":1},"#, "");
+        let d = parse_reply(&serde_json::from_str(&text_reply(&long)).unwrap()).unwrap();
+        assert_eq!(d.then.len(), MAX_THEN);
     }
 
     #[tokio::test]
