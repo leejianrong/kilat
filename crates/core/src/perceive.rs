@@ -18,6 +18,8 @@ pub struct Element {
     pub role: String,
     pub name: String,
     pub state: String,
+    /// "dialog" or "banner" when the element sits in a popup over the page; empty means the region follows from position.
+    pub region: String,
     /// x, y, width, height in frame pixels.
     pub bounds: [u32; 4],
 }
@@ -58,7 +60,7 @@ pub fn render(elements: &[Element], text_only: bool) -> String {
 
 /// Where on the screen an element sits, by its centre: the coarse regions a model can name. Position only, so it works
 /// with OCR and the detector alone; a tree source can replace it with real panes later.
-pub fn region_of(b: [u32; 4], width: u32, height: u32) -> &'static str {
+pub fn position_region(b: [u32; 4], width: u32, height: u32) -> &'static str {
     let (cx, cy) = (b[0] + b[2] / 2, b[1] + b[3] / 2);
     if cy * 100 < height * 8 {
         "top strip"
@@ -71,11 +73,26 @@ pub fn region_of(b: [u32; 4], width: u32, height: u32) -> &'static str {
     }
 }
 
-/// The region names `render_map` groups by and the `focus` action accepts (plus "all").
-pub const REGIONS: [&str; 4] = ["top strip", "left column", "main area", "bottom strip"];
+/// The region names `render_map` groups by and the `focus` action accepts (plus "all"). Popups come first.
+pub const REGIONS: [&str; 6] = [
+    "dialog",
+    "banner",
+    "top strip",
+    "left column",
+    "main area",
+    "bottom strip",
+];
 
 /// Rows shown when the model has focused one region.
 pub const FOCUS_CAP: usize = 120;
+
+fn region_name(e: &Element, width: u32, height: u32) -> &str {
+    if e.region.is_empty() {
+        position_region(e.bounds, width, height)
+    } else {
+        &e.region
+    }
+}
 
 /// The screen for a model that sees no image: a region map with counts, then at most `cap` rows grouped by region, each
 /// `[id] role "name" x,y WxH`. Named rows (controls and text) win a place before unnamed icons; what does
@@ -91,8 +108,12 @@ pub fn render_map(
         return "Elements: none found. Try a key, scroll or wait, then look again.".into();
     }
     // Anything with a name (a button, a line of page text) outranks an unnamed icon when the list is cut.
-    let rank = |e: &Element| u8::from(e.name.is_empty());
-    let region = |e: &Element| region_of(e.bounds, width, height);
+    let region = |e: &Element| region_name(e, width, height).to_owned();
+    // A popup is never cut: it blocks the page behind it.
+    let rank = |e: &Element| match region(e).as_str() {
+        "dialog" | "banner" => 0,
+        _ => 1 + u8::from(e.name.is_empty()),
+    };
     let mut order: Vec<usize> = (0..elements.len())
         .filter(|&i| focus.is_none_or(|f| region(&elements[i]) == f))
         .collect();
@@ -118,7 +139,18 @@ pub fn render_map(
         if rows.is_empty() {
             continue;
         }
-        out.push_str(&format!("\n-- {r} --"));
+        // a popup is named by its first line of text
+        let title = rows
+            .iter()
+            .find(|e| e.role == "text")
+            .filter(|_| matches!(r, "dialog" | "banner"));
+        match title {
+            Some(t) => out.push_str(&format!(
+                "\n-- {r} \"{}\" --",
+                t.name.chars().take(MAX_NAME).collect::<String>()
+            )),
+            None => out.push_str(&format!("\n-- {r} --")),
+        }
         for e in rows {
             let name: String = e.name.chars().take(MAX_NAME).collect();
             let [x, y, w, h] = e.bounds;
@@ -193,6 +225,7 @@ mod tests {
             role: "button".into(),
             name: name.into(),
             state: String::new(),
+            region: String::new(),
             bounds: [10, 20, 30, 10],
         }
     }
@@ -212,6 +245,7 @@ mod tests {
             role: role.into(),
             name: name.into(),
             state: String::new(),
+            region: String::new(),
             bounds: b,
         };
         let els = [

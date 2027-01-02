@@ -150,6 +150,7 @@ impl Perceiver for Ocr {
                 role: "text".into(),
                 name: b.text,
                 state: String::new(),
+                region: String::new(),
                 bounds: b.bounds,
             })
             .collect()

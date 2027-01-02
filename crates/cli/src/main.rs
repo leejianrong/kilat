@@ -74,6 +74,9 @@ enum Command {
         /// ONNX Runtime threads.
         #[arg(long, default_value_t = 4)]
         threads: usize,
+        /// Rows of the merged list to print (the model sees 40).
+        #[arg(long, default_value_t = 40)]
+        rows: usize,
         /// Print JSON instead of one line per box.
         #[arg(long)]
         json: bool,
@@ -691,9 +694,10 @@ async fn real_main() -> ExitCode {
             detect,
             out,
             threads,
+            rows,
             json,
         } => {
-            let run = move || perceive(&image, ocr, detect, threads, json, &out);
+            let run = move || perceive(&image, ocr, detect, threads, json, rows, &out);
             finish(
                 "perceive",
                 tokio::task::spawn_blocking(run)
@@ -752,6 +756,7 @@ fn perceive(
     detect: bool,
     threads: usize,
     json: bool,
+    rows: usize,
     out: &Path,
 ) -> Result<i32, String> {
     let png = std::fs::read(image).map_err(|e| format!("{}: {e}", image.display()))?;
@@ -791,7 +796,7 @@ fn perceive(
         for (i, e) in elements.iter_mut().enumerate() {
             e.id = i as u32 + 1;
         }
-        let text = kilat_core::perceive::render_map(&elements, w, h, 40, None);
+        let text = kilat_core::perceive::render_map(&elements, w, h, rows, None);
         println!("{text}");
         eprintln!("~{} tokens", text.len() / 4);
         let marks: Vec<_> = elements.iter().map(|e| (e.bounds, Some(e.id))).collect();

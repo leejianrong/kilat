@@ -148,7 +148,7 @@ pub enum ActionError {
     #[error("wait must be at most {MAX_WAIT_MS} ms")]
     BadWait,
     #[error(
-        "no such region \"{0}\"; use one of: top strip, left column, main area, bottom strip, all"
+        "no such region \"{0}\"; use one of: dialog, banner, top strip, left column, main area, bottom strip, all"
     )]
     BadRegion(String),
     #[error("focus needs the element list, which this run does not have")]

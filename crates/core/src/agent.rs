@@ -1165,6 +1165,7 @@ mod tests {
                 role: "button".into(),
                 name: name.into(),
                 state: String::new(),
+                region: String::new(),
                 bounds: [x, 20, 30, 10],
             };
             vec![el("Open", 10), el("Save", 60)]
