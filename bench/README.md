@@ -14,7 +14,7 @@ make bench-report                    # markdown table + the verdict from the D0 
 ```
 
 Engines (`bench/engines/NAME.py`, a class with `run(png) -> {"boxes", "texts"}`): `null` (floor), `truth` (ceiling),
-`rapidocr`, `yolo_onnx` (any YOLO-style ONNX detector: `KILAT_BENCH_MODEL`, `KILAT_BENCH_SIZE`), `llamacpp`
+`rapidocr`, `kilat` (the Rust OCR: build `cargo build --release -p kilat` first), `yolo_onnx` (any YOLO-style ONNX detector: `KILAT_BENCH_MODEL`, `KILAT_BENCH_SIZE`), `llamacpp`
 (timing only: `KILAT_LLAMA_BIN`, `KILAT_BENCH_MODEL`, `KILAT_BENCH_MMPROJ`). Add one by dropping a file in that folder.
 `bench/fetch.sh URL` downloads a weight file and prints its sha256; read the model's licence first and record both.
 
