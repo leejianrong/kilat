@@ -169,6 +169,7 @@ impl Screen {
     /// Loads both models, fetching them on first use. With a `tree` source, what the platform's accessibility tree can
     /// confirm on screen replaces the OCR and detector guesses.
     pub fn load(threads: usize, tree: Option<Box<dyn tree::TreeSource>>) -> Result<Self, OcrError> {
+        give_memory_back();
         Ok(Self {
             ocr: Ocr::load(threads)?,
             detector: Detector::load(threads)?,
@@ -250,6 +251,7 @@ impl Perceiver for Screen {
             tree_nodes,
             rss_mb: [rss_before, rss_mb()],
         };
+        give_memory_back();
         (elements, Some(raw))
     }
 }
@@ -263,4 +265,15 @@ fn rss_mb() -> u64 {
             line.split_whitespace().nth(1)?.parse::<u64>().ok()
         })
         .map_or(0, |kb| kb / 1024)
+}
+
+/// Perception runs on a different blocking-pool thread each step, and glibc gives every thread its own malloc arena, which
+/// keeps what it freed: the daemon grew to 3 GB over ten steps. Two arenas and a trim after each frame hold it near 1 GB.
+fn give_memory_back() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: plain glibc calls with no pointers.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+        libc::malloc_trim(0);
+    }
 }

@@ -1484,6 +1484,7 @@ version = "0.0.1"
 dependencies = [
  "image",
  "kilat-core",
+ "libc",
  "ort",
  "reqwest",
  "serde",
