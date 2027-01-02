@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
 use crate::action::{Action, Proposal, Risk, Step};
-use crate::computer::Computer;
+use crate::computer::{Computer, ComputerError, Frame};
 use crate::geometry::Scale;
 use crate::policy::{gate, Gate};
 use crate::provider::{Message, Part, Price, Provider, ProviderError, Role, UsageMeter, Verdict};
@@ -341,6 +341,8 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
     let mut turns: Vec<Turn> = Vec::new();
     let mut invalid = 0;
     let mut step = 0;
+    // the screen as it was when the last input went out, to say what that input changed
+    let mut before_act: Option<Vec<u8>> = None;
     let mut limiter = Limiter::new(budget.max_actions_per_sec);
     loop {
         if step >= budget.max_steps {
@@ -356,7 +358,7 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
             }
         }
         step += 1;
-        let captured = match or_stop(stop, computer.capture()).await {
+        let captured = match or_stop(stop, capture_settled(computer, before_act.is_some())).await {
             Some(r) => r,
             None => return finish(step, Halt::Stopped, &mut observe),
         };
@@ -392,6 +394,12 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
             !turns.is_empty(),
             budget.relative_coords,
         );
+        if let Some(before) = before_act.take() {
+            if let Some(change) = crate::diff::compare(&before, &frame.jpeg) {
+                text.push('\n');
+                text.push_str(&crate::diff::describe(change, frame.width, frame.height));
+            }
+        }
         for said in std::mem::take(&mut *live.steer.lock().expect("steer queue")) {
             text.push_str(&format!("\nThe user says: {said}"));
             observe(&Event::Steered { step, text: said });
@@ -559,6 +567,7 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                         if or_stop(stop, tokio::time::sleep(pause)).await.is_none() {
                             return finish(step, Halt::Stopped, &mut observe);
                         }
+                        before_act = turns.last().and_then(|t| t.image.clone());
                         if let Err(e) = computer.perform(&input).await {
                             return finish(
                                 step,
@@ -584,6 +593,28 @@ async fn last_look<C: Computer>(computer: &mut C, step: u32, observe: &mut impl 
             jpeg: frame.jpeg,
         });
     }
+}
+
+/// After an input the screen may still be moving (a menu sliding in, a page loading): capture again until two frames agree,
+/// for at most about a second. Frames the diff cannot read (the fake screens in tests) count as settled.
+async fn capture_settled<C: Computer>(
+    computer: &mut C,
+    after_input: bool,
+) -> Result<Frame, ComputerError> {
+    let mut frame = computer.capture().await?;
+    if !after_input {
+        return Ok(frame);
+    }
+    for _ in 0..4 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let next = computer.capture().await?;
+        let still = !matches!(crate::diff::compare(&frame.jpeg, &next.jpeg), Some(Some(_)));
+        frame = next;
+        if still {
+            break;
+        }
+    }
+    Ok(frame)
 }
 
 struct Turn {
@@ -868,6 +899,59 @@ mod tests {
 
     async fn go(provider: &Scripted, budget: Budget) -> (Outcome, FakeComputer, Vec<Event>) {
         go_with(provider, &person(true), budget).await
+    }
+
+    /// A screen that goes from light to dark once an input has gone out, as JPEGs the diff can read.
+    struct Darkens {
+        inputs: usize,
+    }
+
+    impl Computer for Darkens {
+        async fn capture(&mut self) -> Result<Frame, ComputerError> {
+            use image::{codecs::jpeg::JpegEncoder, ExtendedColorType};
+            let mut jpeg = Vec::new();
+            let level = if self.inputs == 0 { 230u8 } else { 20 };
+            JpegEncoder::new(&mut jpeg)
+                .encode(&[level; 64 * 40], 64, 40, ExtendedColorType::L8)
+                .unwrap();
+            Ok(Frame {
+                jpeg,
+                width: 64,
+                height: 40,
+                screen_width: 64,
+                screen_height: 40,
+            })
+        }
+        async fn perform(&mut self, _: &InputAction) -> Result<(), ComputerError> {
+            self.inputs += 1;
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn the_next_observation_says_what_the_last_action_changed() {
+        let p = Scripted::new(vec![Ok(click(5, 5)), Ok(click(5, 5)), Ok(done())]);
+        let mut events = vec![];
+        run(
+            &mut Darkens { inputs: 0 },
+            &p,
+            &person(true),
+            &Notify::new(),
+            "do it",
+            budget(),
+            |e| events.push(e.clone()),
+        )
+        .await;
+        let seen: Vec<String> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Prompted { call, text, .. } if call == "decide" => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(!seen[0].contains("changed"), "{}", seen[0]);
+        assert!(seen[1].contains("of the screen changed"), "{}", seen[1]);
+        assert!(seen[2].contains("did not visibly change"), "{}", seen[2]);
     }
 
     #[tokio::test]
