@@ -7,6 +7,7 @@ pub mod action;
 pub mod agent;
 pub mod backends;
 pub mod computer;
+pub mod diff;
 pub mod geometry;
 pub mod keys;
 pub mod policy;
