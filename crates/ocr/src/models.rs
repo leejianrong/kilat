@@ -11,7 +11,9 @@ use sha2::{Digest, Sha256};
 
 use crate::OcrError;
 
-const BASE: &str = "https://huggingface.co/SWHL/RapidOCR/resolve/main/PP-OCRv4";
+const OCR_BASE: &str = "https://huggingface.co/SWHL/RapidOCR/resolve/main/PP-OCRv4";
+const DETECTOR_BASE: &str =
+    "https://github.com/leejianrong/kilat/releases/download/models-icon-detect-v3";
 const DET: (&str, &str) = (
     "ch_PP-OCRv4_det_infer.onnx",
     "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
@@ -21,8 +23,8 @@ const REC: (&str, &str) = (
     "48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b",
 );
 
-/// The detector is our own ONNX export of OmniParser's MIT `icon_detect_v3` (bench/export_omniparser.py, 800 px). It is
-/// not hosted anywhere yet, so it is looked up in the models folder, checked by hash, and never downloaded.
+/// The detector is our own ONNX export of OmniParser's MIT `icon_detect_v3` (bench/export_omniparser.py, 800 px), hosted
+/// as an asset of the `models-icon-detect-v3` release.
 const DETECTOR: (&str, &str) = (
     "icon_detect_v3_800.onnx",
     "0a6b877803437a9c574bdf57b1d1e3ba0588ba33c1d649cb5520fca4cec67f4c",
@@ -49,29 +51,23 @@ pub fn ensure_models() -> Result<Models, OcrError> {
     let dir = models_dir();
     fs::create_dir_all(&dir).map_err(|e| OcrError::Models(e.to_string()))?;
     Ok(Models {
-        det: ensure(&dir, DET)?,
-        rec: ensure(&dir, REC)?,
+        det: ensure(&dir, OCR_BASE, DET)?,
+        rec: ensure(&dir, OCR_BASE, REC)?,
     })
 }
 
 pub fn ensure_detector() -> Result<PathBuf, OcrError> {
-    let (name, want) = DETECTOR;
-    let path = models_dir().join(name);
-    if path.exists() && sha256(&path)? == want {
-        return Ok(path);
-    }
-    Err(OcrError::Models(format!(
-        "{} is missing or does not match sha256 {want}. Export it with bench/export_omniparser.py 800 and copy it there.",
-        path.display()
-    )))
+    let dir = models_dir();
+    fs::create_dir_all(&dir).map_err(|e| OcrError::Models(e.to_string()))?;
+    ensure(&dir, DETECTOR_BASE, DETECTOR)
 }
 
-fn ensure(dir: &Path, (name, want): (&str, &str)) -> Result<PathBuf, OcrError> {
+fn ensure(dir: &Path, base: &str, (name, want): (&str, &str)) -> Result<PathBuf, OcrError> {
     let path = dir.join(name);
     if path.exists() && sha256(&path)? == want {
         return Ok(path);
     }
-    let url = format!("{BASE}/{name}");
+    let url = format!("{base}/{name}");
     eprintln!("kilat: fetching {url}");
     let bytes = reqwest::blocking::get(&url)
         .and_then(|r| r.error_for_status())
