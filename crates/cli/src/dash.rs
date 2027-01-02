@@ -44,6 +44,7 @@ fn steps(trace: &str) -> Value {
         match text(&ev, "kind") {
             "prompted" if text(&ev, "call") == "decide" => {
                 let t = text(&ev, "text");
+                pending["input"] = t.into();
                 pending["change"] = change(t).map_or(Value::Null, Value::from);
                 pending["nudge"] = t.contains("same action three times").into();
             }
@@ -69,6 +70,12 @@ fn steps(trace: &str) -> Value {
                     .extend(pending.as_object().cloned().unwrap_or_default());
                 pending = json!({});
                 out.push(s);
+            }
+            "perceived" => {
+                let ms = ev["raw"]["ocr_ms"].as_u64().unwrap_or(0)
+                    + ev["raw"]["detect_ms"].as_u64().unwrap_or(0);
+                pending["seen"] =
+                    json!({"elements": ev["elements"].as_array().map_or(0, Vec::len), "ms": ms});
             }
             kind @ ("verified" | "confirming" | "answered" | "invalid") => {
                 if let Some(s) = out.iter_mut().rev().find(|s| s["n"] == n) {
@@ -195,6 +202,24 @@ async fn session(
     }
 }
 
+/// What perception found on one step: the `perceived` event, or 404 for a run made before it was recorded or with an image model.
+async fn perceived(
+    State(root): State<PathBuf>,
+    UrlPath((kind, run, sid, n)): UrlPath<(String, String, String, u64)>,
+) -> Response {
+    let found = session_dir(&root, &kind, &run, &sid)
+        .and_then(|d| std::fs::read_to_string(d.join("trace.jsonl")).ok())
+        .and_then(|t| {
+            t.lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .find(|e| text(e, "kind") == "perceived" && e["step"].as_u64() == Some(n))
+        });
+    match found {
+        Some(e) => Json(e).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 async fn frame(
     State(root): State<PathBuf>,
     UrlPath((kind, run, sid, n)): UrlPath<(String, String, String, u32)>,
@@ -219,6 +244,7 @@ pub fn router(root: PathBuf) -> Router {
         .route("/", get(|| async { Html(include_str!("dash.html")) }))
         .route("/api/runs", get(runs))
         .route("/api/session/{kind}/{run}/{sid}", get(session))
+        .route("/api/perceived/{kind}/{run}/{sid}/{n}", get(perceived))
         .route("/frame/{kind}/{run}/{sid}/{n}", get(frame))
         .with_state(root)
 }
@@ -245,6 +271,7 @@ mod tests {
 
     const TRACE: &str = r#"{"base_url":"http://m/v1","model":"semula","started_ms":"5","task":"add","version":"v0.1.0-alpha.2"}
 {"kind":"captured","step":1,"t":10}
+{"kind":"perceived","step":1,"elements":[{"id":1,"role":"button","name":"Open","state":"","region":"","bounds":[0,0,50,50]}],"raw":{"ocr":[{"text":"Open","score":0.99,"bounds":[5,5,40,20]}],"detector":[{"text":"","score":0.8,"bounds":[0,0,50,50]}],"ocr_ms":700,"detect_ms":500}}
 {"kind":"prompted","step":1,"call":"decide","text":"Task: add"}
 {"kind":"decided","step":1,"t":900,"prompt_tokens":1000,"completion_tokens":50,"reasoning":"think","raw":"{\"action\":\"click\",\"x\":3,\"y\":4,\"intent\":\"open\",\"risk\":\"none\",\"then\":[{\"action\":\"wait\"}]}"}
 {"kind":"verified","step":1,"verdict":"allow"}
@@ -266,6 +293,7 @@ mod tests {
             (Some("click"), Some(1), Some("allow"))
         );
         assert_eq!(s[0]["args"], json!({"x": 3, "y": 4}));
+        assert_eq!(s[0]["seen"], json!({"elements": 1, "ms": 1200}));
         assert_eq!(
             (s[1]["change"].as_u64(), s[1]["ptok"].as_u64()),
             (Some(12), Some(1100))
@@ -324,6 +352,11 @@ mod tests {
         assert_eq!(get("/api/session/runs/r1/7").await, StatusCode::OK);
         assert_eq!(get("/frame/runs/r1/7/1").await, StatusCode::OK);
         assert_eq!(get("/frame/runs/r1/7/9").await, StatusCode::NOT_FOUND);
+        assert_eq!(get("/api/perceived/runs/r1/7/1").await, StatusCode::OK);
+        assert_eq!(
+            get("/api/perceived/runs/r1/7/2").await,
+            StatusCode::NOT_FOUND
+        );
         assert_eq!(get("/api/session/runs/../7").await, StatusCode::NOT_FOUND);
         assert_eq!(get("/api/session/etc/r1/7").await, StatusCode::NOT_FOUND);
         std::fs::remove_dir_all(root).unwrap();

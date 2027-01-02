@@ -6,12 +6,13 @@
 
 use crate::action::{Action, ActionError};
 use crate::computer::{Frame, MouseButton};
+use serde::{Deserialize, Serialize};
 
 /// The most elements listed to the model; the rest are counted, not shown.
 const MAX_LISTED: usize = 120;
 const MAX_NAME: usize = 60;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Element {
     /// Set by the loop: a counter that does not reset within a session, valid for one observation.
     pub id: u32,
@@ -27,6 +28,30 @@ pub struct Element {
 /// Finds the elements on a captured frame. OCR, the detector and the accessibility tree each implement it.
 pub trait Perceiver: Send + Sync {
     fn observe(&self, frame: &Frame) -> Vec<Element>;
+
+    /// The elements plus what the models returned before merging, for the trace. Perceivers with nothing more to say
+    /// keep this default.
+    fn observe_raw(&self, frame: &Frame) -> (Vec<Element>, Option<Raw>) {
+        (self.observe(frame), None)
+    }
+}
+
+/// One box from a model: a text line (with its text) or a detector box (text empty).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RawBox {
+    pub text: String,
+    pub score: f32,
+    /// x, y, width, height in frame pixels.
+    pub bounds: [u32; 4],
+}
+
+/// What OCR and the detector returned for one frame, and how long each took.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Raw {
+    pub ocr: Vec<RawBox>,
+    pub detector: Vec<RawBox>,
+    pub ocr_ms: u64,
+    pub detect_ms: u64,
 }
 
 /// The list as the model reads it: one line per element, a count for what was cut, and an explicit empty case.
