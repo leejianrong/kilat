@@ -7,3 +7,7 @@ Downloaded on first use into ~/.local/share/kilat/models (not shipped in the rep
 PaddleOCR PP-OCRv4 models, Apache-2.0, from https://huggingface.co/SWHL/RapidOCR/tree/main/PP-OCRv4 and checked by sha256:
   ch_PP-OCRv4_det_infer.onnx  d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9
   ch_PP-OCRv4_rec_infer.onnx  48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b
+
+Detector (not downloaded yet: the file is our own ONNX export, see bench/export_omniparser.py, and has no public host):
+OmniParser icon_detect_v3 (Microsoft, MIT; never the AGPL icon_detect weights), exported at 800 px.
+  icon_detect_v3_800.onnx  0a6b877803437a9c574bdf57b1d1e3ba0588ba33c1d649cb5520fca4cec67f4c

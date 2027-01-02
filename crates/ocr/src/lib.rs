@@ -5,17 +5,19 @@
 //! through ONNX Runtime. Screens are upright, so there is no angle classifier. See ADR-0009.
 
 mod decode;
+mod detect;
 mod models;
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use kilat_core::perceive::{Element, Perceiver};
 use kilat_core::Frame;
 use ort::session::Session;
 use ort::value::Tensor;
 
-pub use models::{ensure_models, models_dir, Models};
+pub use detect::{annotate, Detection, Detector};
+pub use models::{ensure_detector, ensure_models, models_dir, Models};
 
 #[derive(Debug, thiserror::Error)]
 pub enum OcrError {
@@ -42,6 +44,31 @@ pub struct TextBox {
     pub bounds: [u32; 4],
 }
 
+/// One ONNX Runtime environment for the process, shared by every session. `low_memory` turns off the CPU arena and
+/// memory-pattern planning: a slower start and a much smaller peak, which the 200 MB detector needs.
+pub(crate) fn open(path: &Path, threads: usize, low_memory: bool) -> Result<Session, OcrError> {
+    static ENV: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
+    let env = ENV
+        .get_or_init(|| ort::init().build().map_err(|e| e.to_string()))
+        .as_ref()
+        .map_err(|e| OcrError::Ort(e.clone()))?;
+    let mut b = Session::builder(env)?.with_intra_threads(threads)?;
+    if low_memory {
+        b = b
+            .with_memory_pattern(false)?
+            .with_execution_providers([ort::ep::CPU::default()
+                .with_arena_allocator(false)
+                .build()])?;
+    }
+    Ok(b.commit_from_file(path)?)
+}
+
+pub fn decode_image(bytes: &[u8]) -> Result<image::RgbImage, OcrError> {
+    Ok(image::load_from_memory(bytes)
+        .map_err(|e| OcrError::Image(e.to_string()))?
+        .to_rgb8())
+}
+
 pub struct Ocr {
     det: Mutex<Session>,
     rec: Mutex<Session>,
@@ -56,24 +83,13 @@ impl Ocr {
     }
 
     pub fn from_files(det: &Path, rec: &Path, threads: usize) -> Result<Self, OcrError> {
-        let env = ort::init().build()?;
-        let open = |p: &Path| -> Result<Session, OcrError> {
-            Ok(Session::builder(&env)?
-                .with_intra_threads(threads)?
-                .commit_from_file(p)?)
-        };
-        let rec = open(rec)?;
+        let rec = open(rec, threads, false)?;
         let dict = decode::dictionary(&rec)?;
         Ok(Self {
-            det: Mutex::new(open(det)?),
+            det: Mutex::new(open(det, threads, false)?),
             rec: Mutex::new(rec),
             dict,
         })
-    }
-
-    pub fn read_png(&self, png: &[u8]) -> Result<Vec<TextBox>, OcrError> {
-        let img = image::load_from_memory(png).map_err(|e| OcrError::Image(e.to_string()))?;
-        self.read(&img.to_rgb8())
     }
 
     pub fn read(&self, img: &image::RgbImage) -> Result<Vec<TextBox>, OcrError> {
