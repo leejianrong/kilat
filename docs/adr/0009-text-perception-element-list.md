@@ -1,6 +1,6 @@
 # ADR-0009: Text perception: element list from the accessibility tree, with OCR fallback
 
-- Status: Proposed
+- Status: Accepted (Jian, 2027-01-02), text-first amendment below
 - Date: 2026-12-30
 - Deciders: Jian
 
@@ -32,6 +32,22 @@ requires a licence check on any model, and the original OmniParser detector weig
    OCR anchoring, or the AT-SPI `Action` interface without coordinates.
 6. Every model or crate added gets a recorded licence line (file path and hash) in NOTICE. Original OmniParser
    `icon_detect` weights and any Ultralytics-derived model are not allowed.
+
+## Amendment 2027-01-02: text first
+
+Jian's direction: a text-only LLM must be able to navigate well, so the screen-as-text path is the main path, not an
+add-on for weak vision models.
+
+7. **Text-first.** Mode `text` (no image sent) is the target. The element list, the OCR text and a region map carry
+   everything a model needs to act; the screenshot becomes optional (`hybrid`, with numbered marks) for vision models.
+8. **OCR and detector run on CPU, in the Kilat binary.** RapidOCR (PP-OCR ONNX) and `icon_detect_v3` (MIT) through the
+   `ort` crate, no GPU and no Python at run time. D0 measured about 2 s per frame at 4 threads and about 2 GB, 87% detector
+   recall; those are the numbers to keep or beat. Weights are downloaded on first use and checked by sha256.
+9. **Regions.** Elements are grouped into regions (menu bar, sidebar, dialog, content). The model may `focus` a region and
+   then sees only that crop's elements at full detail. Lists follow AXI rules: four fields per row, a cap with a count
+   and the way to see more, explicit zeros.
+10. **First check without spend.** Haiku with the image withheld (`make vm-haiku`, text-only) is the gate before any
+   OpenRouter run. Success is measured as the pass rate of the same model with text only against with vision on the hard suite.
 
 ## Alternatives considered
 
