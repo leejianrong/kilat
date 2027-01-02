@@ -18,7 +18,8 @@ mod linux {
 
     /// Per application; a whole LibreOffice window is about 250.
     const MAX_NODES_PER_APP: usize = 700;
-    const BUDGET: Duration = Duration::from_millis(1500);
+    const BUDGET: Duration = Duration::from_millis(1200);
+    const APP_BUDGET: Duration = Duration::from_millis(500);
     /// A table or list with more children than this is summarised by its first rows only.
     const MAX_ROWS: usize = 40;
     const MAX_TEXT: i32 = 200;
@@ -59,24 +60,39 @@ mod linux {
             if started.elapsed() > BUDGET {
                 break;
             }
-            let Ok(app) = app.as_accessible_proxy(conn.connection()).await else {
-                continue;
-            };
-            let Ok(frames) = app.get_children().await else {
-                continue;
-            };
+            // One slow application (LibreOffice loading, say) must not cost the whole read: it keeps what it gave so far.
             let mut budget = MAX_NODES_PER_APP;
-            for frame in frames {
-                let Ok(frame) = frame.as_accessible_proxy(conn.connection()).await else {
-                    continue;
-                };
-                if budget == 0 || started.elapsed() > BUDGET {
-                    break;
-                }
-                walk(&conn, frame, &mut tree, &mut budget, started).await;
-            }
+            let _ = tokio::time::timeout(
+                APP_BUDGET,
+                walk_app(&conn, app, &mut tree, &mut budget, started),
+            )
+            .await;
         }
         Ok(tree)
+    }
+
+    async fn walk_app(
+        conn: &AccessibilityConnection,
+        app: atspi::ObjectRefOwned,
+        tree: &mut AtTree,
+        budget: &mut usize,
+        started: Instant,
+    ) {
+        let Ok(app) = app.as_accessible_proxy(conn.connection()).await else {
+            return;
+        };
+        let Ok(frames) = app.get_children().await else {
+            return;
+        };
+        for frame in frames {
+            let Ok(frame) = frame.into_accessible_proxy(conn.connection()).await else {
+                continue;
+            };
+            if *budget == 0 || started.elapsed() > BUDGET {
+                return;
+            }
+            walk(conn, frame, tree, budget, started).await;
+        }
     }
 
     async fn walk(

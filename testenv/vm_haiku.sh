@@ -37,10 +37,13 @@ echo "semula answers with Haiku; run dir: $OUT"
 
 ./live_sync.sh "$OUT" & SYNC=$!
 ONLY=$(echo $TASKS | tr ' ' ',')
+# sample the daemon's memory every 3 s (RSS in MB, with the step count from its trace) to see what grows
+$V ssh '(while sleep 3; do echo "$(date +%s) $(ps -C kilat -o rss= | sort -n | tail -1)"; done > /tmp/rss.log 2>&1 &) ; true' >/dev/null 2>&1
 $V sh "KILAT_BASE_URL=http://10.0.2.2:$PORT/v1 KILAT_MODEL=semula /tmp/kilat eval /tmp/$SUITE.json --only $ONLY --max-steps $MAX_STEPS --max-time 900 --target 0.0 --approve-low-risk --no-tools ${TEXT_ONLY:+--text-only} --json /tmp/results.json" 2>&1 | tee "$OUT/eval.log"
 kill $SYNC 2>/dev/null
 # a daemon that dies mid-run is usually the guest running out of memory: keep the evidence next to the results
 $V ssh 'free -m; (sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null || journalctl -k --no-pager 2>/dev/null) | grep -i -E "out of memory|killed process|oom" | tail -5' > "$OUT/guest-memory.txt" 2>&1
+$V ssh 'cat /tmp/rss.log' > "$OUT/guest-rss.log" 2>/dev/null
 $V ssh 'cat /tmp/results.json' > "$OUT/results.json" 2>/dev/null
 $V ssh 'cd /tmp/state/kilat && tar c sessions' | tar x -C "$OUT" 2>/dev/null
 for d in "$OUT"/sessions/*/; do ../target/debug/kilat report "$d" --out "$OUT/report-$(basename "$d").html" >/dev/null 2>&1; done
