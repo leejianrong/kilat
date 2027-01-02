@@ -220,7 +220,7 @@ pub fn merge_tree(tree: &AtTree, els: Vec<Element>) -> Vec<Element> {
                 let mut state: Vec<String> = n
                     .states
                     .iter()
-                    .filter(|s| *s != "active")
+                    .filter(|s| !matches!(s.as_str(), "active" | "enabled" | "showing"))
                     .cloned()
                     .collect();
                 let textual = matches!(
@@ -367,6 +367,9 @@ mod tests {
             (win.role.as_str(), win.state.as_str(), win.region.as_str()),
             ("window", "active", "windows")
         );
+        assert!(merged
+            .iter()
+            .all(|e| !e.state.contains("showing") && !e.state.contains("enabled")));
         assert!(
             unnamed(&merged) < before,
             "{} icons before, {} after",

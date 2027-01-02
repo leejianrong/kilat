@@ -209,6 +209,7 @@ impl Perceiver for Screen {
     }
 
     fn observe_raw(&self, frame: &Frame) -> (Vec<Element>, Option<Raw>) {
+        let rss_before = rss_mb();
         let Ok(img) = decode_image(&frame.jpeg) else {
             return (Vec::new(), None);
         };
@@ -247,7 +248,19 @@ impl Perceiver for Screen {
             detect_ms,
             tree_ms,
             tree_nodes,
+            rss_mb: [rss_before, rss_mb()],
         };
         (elements, Some(raw))
     }
+}
+
+/// Resident memory of this process in MB, or 0 where /proc is not there.
+fn rss_mb() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            let line = s.lines().find(|l| l.starts_with("VmRSS:"))?;
+            line.split_whitespace().nth(1)?.parse::<u64>().ok()
+        })
+        .map_or(0, |kb| kb / 1024)
 }

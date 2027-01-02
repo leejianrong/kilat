@@ -60,6 +60,11 @@ for the newest list only. Roles: button (has a label), icon (no label found), te
         ("Example: {\"intent\":\"open the menu\",\"risk\":\"none\",\"action\":\"click\",\"x\":10,\"y\":20}.", "Example: {\"intent\":\"open the menu\",\"risk\":\"none\",\"action\":\"click\",\"id\":12}."),
         ("Check the next screenshot to confirm", "Check the next list to confirm"),
         ("after old screenshots are dropped", "after old lists are dropped"),
+        (
+            "they run in order and stop if one needs a person's answer.",
+            "they run in order and stop if one needs a person's answer. An id in \"then\" means the element in the list you see now: \
+use one only for something that will still be there after the earlier actions, and end the batch after an action that opens a menu, dialog or new window.",
+        ),
     ];
     let mut p = SYSTEM_PROMPT.to_owned();
     for (from, to) in swaps {

@@ -57,6 +57,9 @@ pub struct Raw {
     pub tree_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tree_nodes: Option<usize>,
+    /// The process's resident memory in MB before and after this frame (0 where it cannot be read), to see what grows.
+    #[serde(default)]
+    pub rss_mb: [u64; 2],
 }
 
 /// The list as the model reads it: one line per element, a count for what was cut, and an explicit empty case.
