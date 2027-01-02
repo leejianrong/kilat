@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Builds a fresh Thunderbird profile in the guest: a Local Folders inbox seeded with the scenario's emails, and an
 identity that sends through Mailpit's SMTP port (127.0.0.1:1025, no login, so no password prompt). Usage: mail_seed.py h7|x4|x7"""
-import os, shutil, sys
+import json, os, shutil, sys
 
 PROFILE = os.path.expanduser("~/snap/thunderbird/common/.thunderbird/kilat.default")
 
@@ -86,6 +86,8 @@ def main():
     os.makedirs(mail)
     open(os.path.join(PROFILE, "user.js"), "w").write(USER_JS)
     open(os.path.join(mail, "Inbox"), "w").write(mbox(scenario))
+    # the folder pane starts with Local Folders open, so Inbox is visible instead of hiding behind a collapsed row
+    open(os.path.join(PROFILE, "folderTree.json"), "w").write(json.dumps({"open": {"all": ["mailbox://nobody@Local%20Folders"]}}))
     root = os.path.dirname(PROFILE)
     open(os.path.join(root, "profiles.ini"), "w").write("[General]\nStartWithLastProfile=1\n\n[Profile0]\nName=default\nIsRelative=1\nPath=kilat.default\nDefault=1\n")
 
