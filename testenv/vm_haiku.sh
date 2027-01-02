@@ -22,7 +22,7 @@ export SEMULA_MODE=record SEMULA_PORT=$PORT SEMULA_DATA_DIR=$OUT/semula-data HAI
 export SEMULA_ANSWERER_COMMAND="[\"python3\",\"$PWD/haiku_answer.py\"]" SEMULA_ANSWERER_ENV=HAIKU_NOTES,HAIKU_USAGE,HAIKU_SEMULA_URL SEMULA_ANSWERER_CONCURRENCY=1
 setsid bash -c "cd '$SEMULA_DIR' && exec uv run --quiet semula serve" > "$OUT/semula.log" 2>&1 &
 SERVER=$!
-trap 'S export default --dir "$OUT/recording" >/dev/null 2>&1; kill -- -$SERVER 2>/dev/null; $V down' EXIT
+trap 'kill $SYNC 2>/dev/null; S export default --dir "$OUT/recording" >/dev/null 2>&1; kill -- -$SERVER 2>/dev/null; $V down' EXIT
 for _ in $(seq 1 40); do S log >/dev/null 2>&1 && break; sleep 1; done
 S project settings default --set '{"mode": "record", "answerer": true, "max_misses": 600}' >/dev/null || exit 1
 
@@ -32,8 +32,10 @@ $V stage || exit 1
 $V sh '/tmp/kilat settings acknowledge >/dev/null 2>&1; pkill -x kilat; true'
 echo "semula answers with Haiku; run dir: $OUT"
 
+./live_sync.sh "$OUT" & SYNC=$!
 ONLY=$(echo $TASKS | tr ' ' ',')
 $V sh "KILAT_BASE_URL=http://10.0.2.2:$PORT/v1 KILAT_MODEL=semula /tmp/kilat eval /tmp/$SUITE.json --only $ONLY --max-steps $MAX_STEPS --max-time 900 --target 0.0 --approve-low-risk --no-tools --json /tmp/results.json" 2>&1 | tee "$OUT/eval.log"
+kill $SYNC 2>/dev/null
 $V ssh 'cat /tmp/results.json' > "$OUT/results.json" 2>/dev/null
 $V ssh 'cd /tmp/state/kilat && tar c sessions' | tar x -C "$OUT" 2>/dev/null
 for d in "$OUT"/sessions/*/; do ../target/debug/kilat report "$d" --out "$OUT/report-$(basename "$d").html" >/dev/null 2>&1; done
