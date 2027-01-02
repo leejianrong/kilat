@@ -78,7 +78,7 @@ pub const REGIONS: [&str; 4] = ["top strip", "left column", "main area", "bottom
 pub const FOCUS_CAP: usize = 120;
 
 /// The screen for a model that sees no image: a region map with counts, then at most `cap` rows grouped by region, each
-/// `[id] role "name" x,y WxH`. Named controls win a place before unnamed icons, and those before plain text; what does
+/// `[id] role "name" x,y WxH`. Named rows (controls and text) win a place before unnamed icons; what does
 /// not fit is counted. Elements keep their ids, so a hidden one is still addressable.
 pub fn render_map(
     elements: &[Element],
@@ -90,11 +90,8 @@ pub fn render_map(
     if elements.is_empty() {
         return "Elements: none found. Try a key, scroll or wait, then look again.".into();
     }
-    let rank = |e: &Element| match (e.role.as_str(), e.name.is_empty()) {
-        ("text", _) => 2,
-        (_, true) => 1,
-        _ => 0,
-    };
+    // Anything with a name (a button, a line of page text) outranks an unnamed icon when the list is cut.
+    let rank = |e: &Element| u8::from(e.name.is_empty());
     let region = |e: &Element| region_of(e.bounds, width, height);
     let mut order: Vec<usize> = (0..elements.len())
         .filter(|&i| focus.is_none_or(|f| region(&elements[i]) == f))
@@ -209,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn the_map_counts_regions_and_keeps_named_controls_when_it_cuts() {
+    fn the_map_counts_regions_and_keeps_named_rows_over_unnamed_icons_when_it_cuts() {
         let mk = |id, role: &str, name: &str, b| Element {
             id,
             role: role.into(),
@@ -228,8 +225,10 @@ mod tests {
                 && t.contains("left column: 1")
                 && t.contains("main area: 1")
         );
-        assert!(t.contains("[3] button \"Save\" 900,500 60x20") && t.contains("[2] icon"));
-        assert!(!t.contains("[1]") && t.contains("(1 more not shown"));
+        assert!(
+            t.contains("[3] button \"Save\" 900,500 60x20") && t.contains("[1] text \"Title\"")
+        );
+        assert!(!t.contains("[2]") && t.contains("(1 more not shown"));
         let f = render_map(&els, 1920, 1080, 2, Some("main area"));
         assert!(f.contains("[3] button") && !f.contains("[2]") && f.contains("only the main area"));
     }

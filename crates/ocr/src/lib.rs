@@ -172,6 +172,25 @@ impl Screen {
     }
 }
 
+/// One `Screen` for the whole process: the daemon keeps finished sessions around, and two copies of both models would
+/// cost about 3 GB. The first call loads it; later calls share it (their `threads` is ignored).
+pub fn shared_screen(threads: usize) -> Result<SharedScreen, OcrError> {
+    static SCREEN: Mutex<Option<std::sync::Arc<Screen>>> = Mutex::new(None);
+    let mut slot = SCREEN.lock().unwrap();
+    if slot.is_none() {
+        *slot = Some(std::sync::Arc::new(Screen::load(threads)?));
+    }
+    Ok(SharedScreen(slot.clone().unwrap()))
+}
+
+pub struct SharedScreen(std::sync::Arc<Screen>);
+
+impl Perceiver for SharedScreen {
+    fn observe(&self, frame: &Frame) -> Vec<Element> {
+        self.0.observe(frame)
+    }
+}
+
 impl Perceiver for Screen {
     fn observe(&self, frame: &Frame) -> Vec<Element> {
         let Ok(img) = decode_image(&frame.jpeg) else {

@@ -12,7 +12,8 @@ use crate::OcrError;
 pub const REC_BATCH: usize = 8;
 pub const MIN_TEXT_SCORE: f32 = 0.5;
 const REC_H: u32 = 48;
-const REC_MAX_W: u32 = 320;
+/// RapidOCR pads a batch to its widest crop instead of squashing long lines into 320 px; this only stops a runaway box.
+const REC_MAX_W: u32 = 2048;
 const DET_MIN_SIDE: u32 = 736;
 const DET_MAX_SIDE: u32 = 2000;
 const THRESH: f32 = 0.3;
@@ -181,6 +182,14 @@ mod tests {
         ];
         let flat: Vec<f32> = rows.iter().flatten().copied().collect();
         assert_eq!(ctc(&flat, 5, 3, &dict), ("aab".to_string(), 1.0));
+    }
+
+    #[test]
+    fn a_long_line_keeps_its_aspect_ratio_in_the_recogniser_input() {
+        let img = RgbImage::new(600, 60);
+        let (shape, _) = rec_batch(&img, &[[0, 0, 471, 25], [0, 0, 60, 20]]);
+        // 471x25 at height 48 is 905 wide: it must not be squeezed to 320
+        assert_eq!(shape, [2, 3, 48, 905]);
     }
 
     #[test]

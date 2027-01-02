@@ -389,7 +389,7 @@ async fn start(State(app): State<Shared>, Json(mut req): Json<RunRequest>) -> Re
     let mut live = Live::default();
     if req.text_only {
         // Loads the models (a download on the very first run) before the session starts, so a failure is a plain error.
-        match tokio::task::spawn_blocking(|| kilat_ocr::Screen::load(4)).await {
+        match tokio::task::spawn_blocking(|| kilat_ocr::shared_screen(4)).await {
             Ok(Ok(screen)) => {
                 live.perceiver = Some(Box::new(screen));
                 live.text_only = true;
