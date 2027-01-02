@@ -21,6 +21,7 @@ use crate::provider::{Message, Part, Price, Provider, ProviderError, Role, Usage
 const MAX_INVALID: u32 = 2;
 /// The same click, drag or text this many times in a row earns a nudge. Keys and scrolls repeat on purpose (Down five times).
 const REPEAT_NUDGE: u32 = 3;
+const BATCH_STOPPED: &str = "Part of your batch was not run: an action after the first needed a person's answer or was not a plain click, key or text. Look at the screen and continue from there.";
 const NUDGE: &str = "You have sent the same action three times and it did not get you further. Try a different target or route.";
 /// Screenshots kept in the history sent to the model; older turns keep their text only.
 const FRAMES_KEPT: usize = 3;
@@ -434,7 +435,7 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
             Some(Err(_)) => return finish(step, Halt::TimeBudget, &mut observe),
             Some(Ok(r)) => r,
         };
-        let (proposal, reply) = match decided {
+        let (proposal, reply, then) = match decided {
             Ok(d) => {
                 let now = live.meter.snapshot();
                 // the reply as the model wrote it goes back into its history, so a `plan` note survives when old screenshots drop
@@ -446,7 +447,7 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                     raw: d.raw,
                     reasoning: d.reasoning,
                 });
-                (d.proposal, text)
+                (d.proposal, text, d.then)
             }
             Err(ProviderError::BadReply(text)) => {
                 invalid += 1;
@@ -497,40 +498,13 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
             }
             Ok(resolved) => {
                 invalid = 0;
-                let held = match gate(&proposal) {
-                    Gate::Allow => None,
-                    Gate::Confirm => {
-                        Some(format!("the model marked this {:?}", proposal.risk).to_lowercase())
-                    }
-                    Gate::Verify => {
-                        let ask = verifier_messages(task, &turns, &proposal);
-                        observe(&Event::Prompted {
-                            step,
-                            call: "verify".into(),
-                            text: sent(&ask),
-                        });
-                        let Some(verdict) = or_stop(stop, provider.verify(&ask)).await else {
-                            return finish(step, Halt::Stopped, &mut observe);
-                        };
-                        let said = match &verdict {
-                            Ok(Verdict::Allow) => "allow".to_owned(),
-                            Ok(Verdict::Confirm(why)) => format!("confirm: {why}"),
-                            Err(e) => format!("error: {e}"),
-                        };
-                        observe(&Event::Verified {
-                            step,
-                            verdict: said,
-                        });
-                        match verdict {
-                            Ok(Verdict::Allow) => None,
-                            Ok(Verdict::Confirm(why)) => {
-                                Some(format!("the safety check says: {why}"))
-                            }
-                            // A checker that cannot answer must not become a free pass.
-                            Err(e) => Some(format!("the safety check failed: {e}")),
-                        }
-                    }
-                };
+                let held =
+                    match hold_reason(provider, stop, task, &turns, &proposal, step, &mut observe)
+                        .await
+                    {
+                        Ok(h) => h,
+                        Err(()) => return finish(step, Halt::Stopped, &mut observe),
+                    };
                 if let Some(reason) = held {
                     observe(&Event::Confirming {
                         step,
@@ -563,6 +537,7 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                     nudge = Some(NUDGE);
                 }
                 observe(&Event::Acted { step, proposal });
+                let mut performed = false;
                 match resolved {
                     Step::Done(summary) => {
                         last_look(computer, step, &mut observe).await;
@@ -579,6 +554,7 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                         }
                     }
                     Step::Input(input) => {
+                        performed = true;
                         let pause = limiter.reserve(Instant::now());
                         if or_stop(stop, tokio::time::sleep(pause)).await.is_none() {
                             return finish(step, Halt::Stopped, &mut observe);
@@ -593,12 +569,90 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                         }
                     }
                 }
+                // The rest of a batch: each action is checked on its own, and the first that cannot run as it stands
+                // (not a plain input, or it needs a person's answer) ends the batch.
+                for extra in then.iter().take_while(|_| performed) {
+                    let input = match extra.action.resolve(&scale) {
+                        Ok(Step::Input(input)) => input,
+                        _ => {
+                            nudge = Some(BATCH_STOPPED);
+                            break;
+                        }
+                    };
+                    match hold_reason(provider, stop, task, &turns, extra, step, &mut observe).await
+                    {
+                        Err(()) => return finish(step, Halt::Stopped, &mut observe),
+                        Ok(Some(_)) => {
+                            nudge = Some(BATCH_STOPPED);
+                            break;
+                        }
+                        Ok(None) => {}
+                    }
+                    let pause = limiter.reserve(Instant::now());
+                    if or_stop(stop, tokio::time::sleep(pause)).await.is_none() {
+                        return finish(step, Halt::Stopped, &mut observe);
+                    }
+                    if let Err(e) = computer.perform(&input).await {
+                        return finish(
+                            step,
+                            Halt::Failed(format!("input failed: {e}")),
+                            &mut observe,
+                        );
+                    }
+                    observe(&Event::Acted {
+                        step,
+                        proposal: extra.clone(),
+                    });
+                }
                 if let Some(t) = turns.last_mut() {
                     t.reply = Some(reply);
                 }
             }
         }
     }
+}
+
+/// Why a person must answer before this action runs, or `None` to go ahead: the risk class, or the safety check's verdict for
+/// low-risk actions. `Err(())` means the run was stopped while the check was pending.
+async fn hold_reason<P: Provider>(
+    provider: &P,
+    stop: &Notify,
+    task: &str,
+    turns: &[Turn],
+    proposal: &Proposal,
+    step: u32,
+    observe: &mut impl FnMut(&Event),
+) -> Result<Option<String>, ()> {
+    Ok(match gate(proposal) {
+        Gate::Allow => None,
+        Gate::Confirm => Some(format!("the model marked this {:?}", proposal.risk).to_lowercase()),
+        Gate::Verify => {
+            let ask = verifier_messages(task, turns, proposal);
+            observe(&Event::Prompted {
+                step,
+                call: "verify".into(),
+                text: sent(&ask),
+            });
+            let Some(verdict) = or_stop(stop, provider.verify(&ask)).await else {
+                return Err(());
+            };
+            let said = match &verdict {
+                Ok(Verdict::Allow) => "allow".to_owned(),
+                Ok(Verdict::Confirm(why)) => format!("confirm: {why}"),
+                Err(e) => format!("error: {e}"),
+            };
+            observe(&Event::Verified {
+                step,
+                verdict: said,
+            });
+            match verdict {
+                Ok(Verdict::Allow) => None,
+                Ok(Verdict::Confirm(why)) => Some(format!("the safety check says: {why}")),
+                // A checker that cannot answer must not become a free pass.
+                Err(e) => Some(format!("the safety check failed: {e}")),
+            }
+        }
+    })
 }
 
 /// One more screenshot after the last action, saved as the next step's frame, so the trace shows the state the run ended in.
@@ -784,6 +838,7 @@ mod tests {
         verdicts: RefCell<VecDeque<Result<Verdict, ProviderError>>>,
         seen: RefCell<Vec<Vec<Message>>>,
         verified: RefCell<Vec<Vec<Message>>>,
+        then: RefCell<Vec<Proposal>>,
         delay: Duration,
     }
 
@@ -794,8 +849,13 @@ mod tests {
                 verdicts: RefCell::default(),
                 seen: RefCell::default(),
                 verified: RefCell::default(),
+                then: RefCell::default(),
                 delay: Duration::ZERO,
             }
+        }
+        fn with_then(self, t: Vec<Proposal>) -> Self {
+            *self.then.borrow_mut() = t;
+            self
         }
         fn with_verdicts(self, v: Vec<Result<Verdict, ProviderError>>) -> Self {
             *self.verdicts.borrow_mut() = v.into();
@@ -813,6 +873,7 @@ mod tests {
                 .pop_front()
                 .expect("script ran out")?;
             Ok(Decided {
+                then: std::mem::take(&mut *self.then.borrow_mut()),
                 raw: serde_json::to_string(&proposal).unwrap(),
                 reasoning: Some("because".into()),
                 proposal,
@@ -1045,6 +1106,35 @@ mod tests {
         let (_, _, _) = go(&p, budget()).await;
         let second = p.seen.borrow()[1].clone();
         assert!(format!("{second:?}").contains("open the menu"));
+    }
+
+    #[tokio::test]
+    async fn a_batch_runs_in_one_step_with_one_model_call() {
+        let p = Scripted::new(vec![Ok(click(1, 1)), Ok(done())])
+            .with_then(vec![click(2, 2), click(3, 3)]);
+        let (out, computer, _) = go(&p, budget()).await;
+        assert_eq!(computer.performed.len(), 3);
+        assert_eq!(p.seen.borrow().len(), 2);
+        assert_eq!(out.steps, 2);
+    }
+
+    #[tokio::test]
+    async fn a_batch_stops_at_an_action_that_needs_a_person() {
+        let risky = prop(
+            Risk::Destructive,
+            Action::Click {
+                x: 9,
+                y: 9,
+                button: MouseButton::Left,
+                double: false,
+            },
+        );
+        let p =
+            Scripted::new(vec![Ok(click(1, 1)), Ok(done())]).with_then(vec![risky, click(3, 3)]);
+        let (_, computer, _) = go(&p, budget()).await;
+        assert_eq!(computer.performed.len(), 1);
+        let next = format!("{:?}", p.seen.borrow()[1].last().unwrap());
+        assert!(next.contains("Part of your batch was not run"), "{next}");
     }
 
     #[tokio::test]
