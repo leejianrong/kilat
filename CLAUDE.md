@@ -21,6 +21,8 @@ keyboard. Rust workspace (`crates/core`, `crates/cli`). Design lives in `PLAN.md
 - Loop tests use a fake `Computer` and a fake provider. Real backends are checked by `kilat probe` and the container suite.
 - **First cut before paid runs:** `make vm-haiku TASKS="h7 x4"` runs kilat in the VM with a Haiku subagent as the model
   (semula; `docs/vm-testing.md`). Use it to catch bugs, bad checks and rough spots before any OpenRouter scoring.
+- **Checkpoints:** after an epic or batch lands and is measured, tag it `v0.1.0-alpha.N` and add a row to `docs/checkpoints.md`
+  (pushing a tag only makes a draft release). Runs carry the version in the trace header and `results.json`.
 - Perception (OCR, detector, small VLM) latency and recall: `bench/README.md` (`make bench-*`).
 - Tests that need real apps or a real login session run in a KVM VM (Ubuntu `make vm-up`, Windows 11 `make win-up`, then
   `make vm-eval` / `make win-eval`): read `docs/vm-testing.md` first. `VNC=1` on either `up` lets a human watch on localhost.

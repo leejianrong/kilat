@@ -192,7 +192,7 @@ pub fn json(model: &str, runs: &[Vec<Result>]) -> serde_json::Value {
                 .collect::<Vec<_>>()
         })
         .collect();
-    serde_json::json!({ "model": model, "repeat": runs.len(), "runs": runs })
+    serde_json::json!({ "version": env!("KILAT_VERSION"), "model": model, "repeat": runs.len(), "runs": runs })
 }
 
 pub fn table(model: &str, results: &[Result]) -> String {

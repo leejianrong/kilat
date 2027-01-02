@@ -26,7 +26,7 @@ use kilat_core::{
 };
 
 #[derive(Parser)]
-#[command(name = "kilat", version, about = "Open computer-use agent")]
+#[command(name = "kilat", version = env!("KILAT_VERSION"), about = "Open computer-use agent")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -254,7 +254,7 @@ async fn run_task<C: Computer, F: Confirmer>(
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join("trace.jsonl");
     let mut trace = std::fs::File::create(&path).map_err(|e| e.to_string())?;
-    let header = serde_json::json!({"task": req.task, "model": cfg.model, "base_url": cfg.base_url, "started_ms": id.parse::<u128>().unwrap_or(0), "system_prompt": kilat_core::SYSTEM_PROMPT});
+    let header = serde_json::json!({"task": req.task, "model": cfg.model, "base_url": cfg.base_url, "started_ms": id.parse::<u128>().unwrap_or(0), "version": env!("KILAT_VERSION"), "system_prompt": kilat_core::SYSTEM_PROMPT});
     writeln!(trace, "{header}").map_err(|e| e.to_string())?;
     eprintln!("trace: {}", path.display());
 
