@@ -6,6 +6,7 @@
 
 mod decode;
 mod detect;
+mod merge;
 mod models;
 
 use std::path::Path;
@@ -17,6 +18,7 @@ use ort::session::Session;
 use ort::value::Tensor;
 
 pub use detect::{annotate, Detection, Detector};
+pub use merge::compose;
 pub use models::{ensure_detector, ensure_models, models_dir, Models};
 
 #[derive(Debug, thiserror::Error)]

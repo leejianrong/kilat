@@ -62,13 +62,13 @@ enum Command {
     Perceive {
         /// A PNG or JPEG.
         image: PathBuf,
-        /// Find text (PP-OCR).
+        /// Only the raw text lines (PP-OCR). With neither --ocr nor --detect you get the merged region map and list.
         #[arg(long)]
         ocr: bool,
-        /// Find controls without text (icon_detect_v3) and write an annotated copy to --out.
+        /// Only the raw controls without text (icon_detect_v3).
         #[arg(long)]
         detect: bool,
-        /// Where --detect writes the image with boxes drawn.
+        /// Where the image with boxes (and ids, in the merged view) is written.
         #[arg(long, default_value = "detect.png")]
         out: PathBuf,
         /// ONNX Runtime threads.
@@ -750,30 +750,29 @@ fn perceive(
     json: bool,
     out: &Path,
 ) -> Result<i32, String> {
-    if !ocr && !detect {
-        return Err("pick a source: --ocr, --detect or both".into());
-    }
     let png = std::fs::read(image).map_err(|e| format!("{}: {e}", image.display()))?;
     let img = kilat_ocr::decode_image(&png).map_err(|e| e.to_string())?;
+    let merged = !ocr && !detect;
     let started = std::time::Instant::now();
-    let texts = ocr
+    let err = |e: kilat_ocr::OcrError| e.to_string();
+    let texts = (ocr || merged)
         .then(|| kilat_ocr::Ocr::load(threads))
         .transpose()
-        .map_err(|e| e.to_string())?;
-    let icons = detect
+        .map_err(err)?;
+    let icons = (detect || merged)
         .then(|| kilat_ocr::Detector::load(threads))
         .transpose()
-        .map_err(|e| e.to_string())?;
+        .map_err(err)?;
     let loaded = started.elapsed();
     let lines = texts
         .map(|o| o.read(&img))
         .transpose()
-        .map_err(|e| e.to_string())?
+        .map_err(err)?
         .unwrap_or_default();
     let found = icons
         .map(|d| d.detect(&img))
         .transpose()
-        .map_err(|e| e.to_string())?
+        .map_err(err)?
         .unwrap_or_default();
     eprintln!(
         "load_ms={} read_ms={} lines={} boxes={}",
@@ -782,6 +781,22 @@ fn perceive(
         lines.len(),
         found.len()
     );
+    if merged {
+        let (w, h) = (img.width(), img.height());
+        let mut elements = kilat_ocr::compose(&lines, &found, w, h);
+        for (i, e) in elements.iter_mut().enumerate() {
+            e.id = i as u32 + 1;
+        }
+        let text = kilat_core::perceive::render_map(&elements, w, h, 40);
+        println!("{text}");
+        eprintln!("~{} tokens", text.len() / 4);
+        let marks: Vec<_> = elements.iter().map(|e| (e.bounds, Some(e.id))).collect();
+        kilat_ocr::annotate(&img, &marks)
+            .save(out)
+            .map_err(|e| format!("{}: {e}", out.display()))?;
+        eprintln!("marked {}", out.display());
+        return Ok(0);
+    }
     for b in &lines {
         if json {
             println!(
@@ -806,7 +821,7 @@ fn perceive(
         }
     }
     if detect {
-        let boxes: Vec<_> = found.iter().map(|d| d.bounds).collect();
+        let boxes: Vec<_> = found.iter().map(|d| (d.bounds, None)).collect();
         kilat_ocr::annotate(&img, &boxes)
             .save(out)
             .map_err(|e| format!("{}: {e}", out.display()))?;

@@ -131,21 +131,63 @@ fn iou(a: &[f32; 4], b: &[f32; 4]) -> f32 {
     inter / (area(a) + area(b) - inter)
 }
 
-/// A copy of the image with each box outlined, for a person to judge the detector by eye.
-pub fn annotate(img: &RgbImage, boxes: &[[u32; 4]]) -> RgbImage {
+/// Digits as 3x5 bitmaps, one row per 3 bits, for labelling marked screenshots without a font file.
+const DIGITS: [[u8; 5]; 10] = [
+    [7, 5, 5, 5, 7],
+    [2, 6, 2, 2, 7],
+    [7, 1, 7, 4, 7],
+    [7, 1, 7, 1, 7],
+    [5, 5, 7, 1, 1],
+    [7, 4, 7, 1, 7],
+    [7, 4, 7, 5, 7],
+    [7, 1, 1, 1, 1],
+    [7, 5, 7, 5, 7],
+    [7, 5, 7, 1, 7],
+];
+
+/// A copy of the image with each box outlined in red and, when it has an id, the id in a red tag at its top-left corner.
+pub fn annotate(img: &RgbImage, boxes: &[([u32; 4], Option<u32>)]) -> RgbImage {
     let mut out = img.clone();
-    for &[x, y, w, h] in boxes {
+    let red = Rgb([255, 0, 0]);
+    let mut put = |x: u32, y: u32, c: Rgb<u8>| {
+        if x < out.width() && y < out.height() {
+            out.put_pixel(x, y, c);
+        }
+    };
+    for &([x, y, w, h], id) in boxes {
         for i in 0..w {
-            for j in [0, h.saturating_sub(1)] {
-                if x + i < out.width() && y + j < out.height() {
-                    out.put_pixel(x + i, y + j, Rgb([255, 0, 0]));
-                }
-            }
+            put(x + i, y, red);
+            put(x + i, y + h.saturating_sub(1), red);
         }
         for j in 0..h {
-            for i in [0, w.saturating_sub(1)] {
-                if x + i < out.width() && y + j < out.height() {
-                    out.put_pixel(x + i, y + j, Rgb([255, 0, 0]));
+            put(x, y + j, red);
+            put(x + w.saturating_sub(1), y + j, red);
+        }
+        if let Some(id) = id {
+            let digits: Vec<usize> = id
+                .to_string()
+                .bytes()
+                .map(|b| (b - b'0') as usize)
+                .collect();
+            let (scale, tag_w) = (2u32, digits.len() as u32 * 8 + 2);
+            for ty in 0..(5 * scale + 2) {
+                for tx in 0..tag_w {
+                    put(x + tx, y + ty, red);
+                }
+            }
+            for (k, d) in digits.iter().enumerate() {
+                for (row, bits) in DIGITS[*d].iter().enumerate() {
+                    for col in 0..3u32 {
+                        if bits >> (2 - col) & 1 == 1 {
+                            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                                put(
+                                    x + 1 + k as u32 * 8 + col * scale + dx,
+                                    y + 1 + row as u32 * scale + dy,
+                                    Rgb([255, 255, 255]),
+                                );
+                            }
+                        }
+                    }
                 }
             }
         }

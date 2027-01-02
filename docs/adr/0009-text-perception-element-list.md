@@ -45,7 +45,9 @@ add-on for weak vision models.
    recall; those are the numbers to keep or beat. Weights are downloaded on first use and checked by sha256.
 9. **Regions.** Elements are grouped into regions (menu bar, sidebar, dialog, content). The model may `focus` a region and
    then sees only that crop's elements at full detail. Lists follow AXI rules: four fields per row, a cap with a count
-   and the way to see more, explicit zeros.
+   and the way to see more, explicit zeros. First cut (KIL-112): regions come from position only (top strip, left column,
+   main area, bottom strip); a detector box holding text is a named button, one without is an icon, the rest is text.
+   `focus` comes with the wiring (KIL-113).
 10. **First check without spend.** Haiku with the image withheld (`make vm-haiku`, text-only) is the gate before any
    OpenRouter run. Success is measured as the pass rate of the same model with text only against with vision on the hard suite.
 

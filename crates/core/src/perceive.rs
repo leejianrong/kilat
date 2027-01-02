@@ -56,6 +56,77 @@ pub fn render(elements: &[Element], text_only: bool) -> String {
     out
 }
 
+/// Where on the screen an element sits, by its centre: the coarse regions a model can name. Position only, so it works
+/// with OCR and the detector alone; a tree source can replace it with real panes later.
+pub fn region_of(b: [u32; 4], width: u32, height: u32) -> &'static str {
+    let (cx, cy) = (b[0] + b[2] / 2, b[1] + b[3] / 2);
+    if cy * 100 < height * 8 {
+        "top strip"
+    } else if cy * 100 > height * 94 {
+        "bottom strip"
+    } else if cx * 100 < width * 22 {
+        "left column"
+    } else {
+        "main area"
+    }
+}
+
+const REGIONS: [&str; 4] = ["top strip", "left column", "main area", "bottom strip"];
+
+/// The screen for a model that sees no image: a region map with counts, then at most `cap` rows grouped by region, each
+/// `[id] role "name" x,y WxH`. Named controls win a place before unnamed icons, and those before plain text; what does
+/// not fit is counted. Elements keep their ids, so a hidden one is still addressable.
+pub fn render_map(elements: &[Element], width: u32, height: u32, cap: usize) -> String {
+    if elements.is_empty() {
+        return "Elements: none found. Try a key, scroll or wait, then look again.".into();
+    }
+    let rank = |e: &Element| match (e.role.as_str(), e.name.is_empty()) {
+        ("text", _) => 2,
+        (_, true) => 1,
+        _ => 0,
+    };
+    let mut order: Vec<usize> = (0..elements.len()).collect();
+    order.sort_by_key(|&i| (rank(&elements[i]), i));
+    let shown: std::collections::HashSet<usize> = order.iter().take(cap).copied().collect();
+    let region = |e: &Element| region_of(e.bounds, width, height);
+
+    let mut out = format!("Screen {width}x{height}. Regions:");
+    for r in REGIONS {
+        let n = elements.iter().filter(|e| region(e) == r).count();
+        if n > 0 {
+            out.push_str(&format!("\n  {r}: {n}"));
+        }
+    }
+    out.push_str("\nElements (ids are valid for this step only; click, type and scroll take \"id\" in place of x and y):");
+    for r in REGIONS {
+        let rows: Vec<&Element> = elements
+            .iter()
+            .enumerate()
+            .filter(|(i, e)| shown.contains(i) && region(e) == r)
+            .map(|(_, e)| e)
+            .collect();
+        if rows.is_empty() {
+            continue;
+        }
+        out.push_str(&format!("\n-- {r} --"));
+        for e in rows {
+            let name: String = e.name.chars().take(MAX_NAME).collect();
+            let [x, y, w, h] = e.bounds;
+            out.push_str(&format!(
+                "\n[{}] {} \"{}\" {x},{y} {w}x{h}",
+                e.id, e.role, name
+            ));
+        }
+    }
+    if elements.len() > shown.len() {
+        out.push_str(&format!(
+            "\n({} more not shown)",
+            elements.len() - shown.len()
+        ));
+    }
+    out
+}
+
 /// The action with the element's centre filled in, plus a click to send first when typing into it.
 pub fn element_action(
     elements: &[Element],
@@ -118,6 +189,30 @@ mod tests {
         let text = render(&many, true);
         assert!(text.contains("[1] button \"ok\"") && text.ends_with("(5 more not shown)"));
         assert!(render(&[], true).contains("none found"));
+    }
+
+    #[test]
+    fn the_map_counts_regions_and_keeps_named_controls_when_it_cuts() {
+        let mk = |id, role: &str, name: &str, b| Element {
+            id,
+            role: role.into(),
+            name: name.into(),
+            state: String::new(),
+            bounds: b,
+        };
+        let els = [
+            mk(1, "text", "Title", [500, 2, 80, 20]),
+            mk(2, "icon", "", [5, 300, 20, 20]),
+            mk(3, "button", "Save", [900, 500, 60, 20]),
+        ];
+        let t = render_map(&els, 1920, 1080, 2);
+        assert!(
+            t.contains("top strip: 1")
+                && t.contains("left column: 1")
+                && t.contains("main area: 1")
+        );
+        assert!(t.contains("[3] button \"Save\" 900,500 60x20") && t.contains("[2] icon"));
+        assert!(!t.contains("[1]") && t.ends_with("(1 more not shown)"));
     }
 
     #[test]
