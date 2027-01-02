@@ -21,6 +21,13 @@ const REC: (&str, &str) = (
     "48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b",
 );
 
+/// The detector is our own ONNX export of OmniParser's MIT `icon_detect_v3` (bench/export_omniparser.py, 800 px). It is
+/// not hosted anywhere yet, so it is looked up in the models folder, checked by hash, and never downloaded.
+const DETECTOR: (&str, &str) = (
+    "icon_detect_v3_800.onnx",
+    "0a6b877803437a9c574bdf57b1d1e3ba0588ba33c1d649cb5520fca4cec67f4c",
+);
+
 pub struct Models {
     pub det: PathBuf,
     pub rec: PathBuf,
@@ -45,6 +52,18 @@ pub fn ensure_models() -> Result<Models, OcrError> {
         det: ensure(&dir, DET)?,
         rec: ensure(&dir, REC)?,
     })
+}
+
+pub fn ensure_detector() -> Result<PathBuf, OcrError> {
+    let (name, want) = DETECTOR;
+    let path = models_dir().join(name);
+    if path.exists() && sha256(&path)? == want {
+        return Ok(path);
+    }
+    Err(OcrError::Models(format!(
+        "{} is missing or does not match sha256 {want}. Export it with bench/export_omniparser.py 800 and copy it there.",
+        path.display()
+    )))
 }
 
 fn ensure(dir: &Path, (name, want): (&str, &str)) -> Result<PathBuf, OcrError> {

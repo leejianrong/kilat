@@ -62,9 +62,15 @@ enum Command {
     Perceive {
         /// A PNG or JPEG.
         image: PathBuf,
-        /// Find text (PP-OCR). The only source so far.
+        /// Find text (PP-OCR).
         #[arg(long)]
         ocr: bool,
+        /// Find controls without text (icon_detect_v3) and write an annotated copy to --out.
+        #[arg(long)]
+        detect: bool,
+        /// Where --detect writes the image with boxes drawn.
+        #[arg(long, default_value = "detect.png")]
+        out: PathBuf,
         /// ONNX Runtime threads.
         #[arg(long, default_value_t = 4)]
         threads: usize,
@@ -678,10 +684,12 @@ async fn real_main() -> ExitCode {
         Command::Perceive {
             image,
             ocr,
+            detect,
+            out,
             threads,
             json,
         } => {
-            let run = move || perceive(&image, ocr, threads, json);
+            let run = move || perceive(&image, ocr, detect, threads, json, &out);
             finish(
                 "perceive",
                 tokio::task::spawn_blocking(run)
@@ -734,22 +742,47 @@ async fn real_main() -> ExitCode {
 }
 
 /// `kilat perceive`: blocking (model download, ONNX), so it runs off the async threads.
-fn perceive(image: &Path, ocr: bool, threads: usize, json: bool) -> Result<i32, String> {
-    if !ocr {
-        return Err("pick a source: --ocr".into());
+fn perceive(
+    image: &Path,
+    ocr: bool,
+    detect: bool,
+    threads: usize,
+    json: bool,
+    out: &Path,
+) -> Result<i32, String> {
+    if !ocr && !detect {
+        return Err("pick a source: --ocr, --detect or both".into());
     }
     let png = std::fs::read(image).map_err(|e| format!("{}: {e}", image.display()))?;
+    let img = kilat_ocr::decode_image(&png).map_err(|e| e.to_string())?;
     let started = std::time::Instant::now();
-    let engine = kilat_ocr::Ocr::load(threads).map_err(|e| e.to_string())?;
+    let texts = ocr
+        .then(|| kilat_ocr::Ocr::load(threads))
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let icons = detect
+        .then(|| kilat_ocr::Detector::load(threads))
+        .transpose()
+        .map_err(|e| e.to_string())?;
     let loaded = started.elapsed();
-    let boxes = engine.read_png(&png).map_err(|e| e.to_string())?;
+    let lines = texts
+        .map(|o| o.read(&img))
+        .transpose()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+    let found = icons
+        .map(|d| d.detect(&img))
+        .transpose()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
     eprintln!(
-        "load_ms={} read_ms={} lines={}",
+        "load_ms={} read_ms={} lines={} boxes={}",
         loaded.as_millis(),
         (started.elapsed() - loaded).as_millis(),
-        boxes.len()
+        lines.len(),
+        found.len()
     );
-    for b in &boxes {
+    for b in &lines {
         if json {
             println!(
                 "{}",
@@ -761,6 +794,23 @@ fn perceive(image: &Path, ocr: bool, threads: usize, json: bool) -> Result<i32, 
                 b.bounds[0], b.bounds[1], b.bounds[2], b.bounds[3], b.text
             );
         }
+    }
+    for d in &found {
+        if json {
+            println!("{}", serde_json::json!({"box": d.bounds, "score": d.score}));
+        } else {
+            println!(
+                "{:>5} {:>5} {:>4} {:>4}  <icon {:.2}>",
+                d.bounds[0], d.bounds[1], d.bounds[2], d.bounds[3], d.score
+            );
+        }
+    }
+    if detect {
+        let boxes: Vec<_> = found.iter().map(|d| d.bounds).collect();
+        kilat_ocr::annotate(&img, &boxes)
+            .save(out)
+            .map_err(|e| format!("{}: {e}", out.display()))?;
+        eprintln!("annotated {}", out.display());
     }
     Ok(0)
 }
