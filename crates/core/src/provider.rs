@@ -27,6 +27,7 @@ Actions: {\"action\":\"click\",\"x\":N,\"y\":N,\"button\":\"left|right\",\"doubl
 {\"action\":\"done\",\"summary\":\"...\"} when the task is finished, {\"action\":\"fail\",\"reason\":\"...\"} if it cannot be done, \
 {\"action\":\"ask\",\"question\":\"...\"} if the task leaves a choice you cannot settle from the screen (two things fit, a detail is missing): \
 it ends the run and the person answers, so ask before an action you could not undo rather than guess. \
+You may add \"plan\": one line on what is done and what comes next; it stays in your history after old screenshots are dropped. \
 Example: {\"intent\":\"open the menu\",\"risk\":\"none\",\"action\":\"click\",\"x\":10,\"y\":20}. \
 Click a text field before typing into it. Check the next screenshot to confirm each action worked.";
 
@@ -334,7 +335,7 @@ fn action_tool() -> Value {
             "button": {"type": "string", "enum": ["left", "right"]}, "double": {"type": "boolean"},
             "from_x": {"type": "integer"}, "from_y": {"type": "integer"}, "to_x": {"type": "integer"}, "to_y": {"type": "integer"},
             "steps": {"type": "integer"}, "text": {"type": "string"}, "keys": {"type": "string"}, "ms": {"type": "integer"},
-            "summary": {"type": "string"}, "reason": {"type": "string"}, "question": {"type": "string"}
+            "plan": {"type": "string"}, "summary": {"type": "string"}, "reason": {"type": "string"}, "question": {"type": "string"}
         }}
     }})
 }
