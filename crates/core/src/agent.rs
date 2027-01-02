@@ -24,7 +24,7 @@ const MAX_INVALID: u32 = 2;
 /// Zoom looks that do not use up a step, so a closer look never costs the model its budget.
 const MAX_FREE_LOOKS: u32 = 8;
 /// Rows of the element list a text-only model sees before it must focus a region.
-const MAP_CAP: usize = 40;
+const MAP_CAP: usize = 80;
 const REPEAT_NUDGE: u32 = 3;
 const BATCH_STOPPED: &str = "Part of your batch was not run: an action after the first needed a person's answer or was not a plain click, key or text. Look at the screen and continue from there.";
 const NUDGE: &str = "You have sent the same action three times and it did not get you further. Try a different target or route.";

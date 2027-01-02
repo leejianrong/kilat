@@ -66,7 +66,7 @@ pub fn position_region(b: [u32; 4], width: u32, height: u32) -> &'static str {
         "top strip"
     } else if cy * 100 > height * 94 {
         "bottom strip"
-    } else if cx * 100 < width * 22 {
+    } else if cx * 100 < width * 7 {
         "left column"
     } else {
         "main area"
