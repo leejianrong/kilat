@@ -71,12 +71,22 @@ pub fn region_of(b: [u32; 4], width: u32, height: u32) -> &'static str {
     }
 }
 
-const REGIONS: [&str; 4] = ["top strip", "left column", "main area", "bottom strip"];
+/// The region names `render_map` groups by and the `focus` action accepts (plus "all").
+pub const REGIONS: [&str; 4] = ["top strip", "left column", "main area", "bottom strip"];
+
+/// Rows shown when the model has focused one region.
+pub const FOCUS_CAP: usize = 120;
 
 /// The screen for a model that sees no image: a region map with counts, then at most `cap` rows grouped by region, each
 /// `[id] role "name" x,y WxH`. Named controls win a place before unnamed icons, and those before plain text; what does
 /// not fit is counted. Elements keep their ids, so a hidden one is still addressable.
-pub fn render_map(elements: &[Element], width: u32, height: u32, cap: usize) -> String {
+pub fn render_map(
+    elements: &[Element],
+    width: u32,
+    height: u32,
+    cap: usize,
+    focus: Option<&str>,
+) -> String {
     if elements.is_empty() {
         return "Elements: none found. Try a key, scroll or wait, then look again.".into();
     }
@@ -85,10 +95,13 @@ pub fn render_map(elements: &[Element], width: u32, height: u32, cap: usize) -> 
         (_, true) => 1,
         _ => 0,
     };
-    let mut order: Vec<usize> = (0..elements.len()).collect();
-    order.sort_by_key(|&i| (rank(&elements[i]), i));
-    let shown: std::collections::HashSet<usize> = order.iter().take(cap).copied().collect();
     let region = |e: &Element| region_of(e.bounds, width, height);
+    let mut order: Vec<usize> = (0..elements.len())
+        .filter(|&i| focus.is_none_or(|f| region(&elements[i]) == f))
+        .collect();
+    order.sort_by_key(|&i| (rank(&elements[i]), i));
+    let cap = if focus.is_some() { FOCUS_CAP } else { cap };
+    let shown: std::collections::HashSet<usize> = order.iter().take(cap).copied().collect();
 
     let mut out = format!("Screen {width}x{height}. Regions:");
     for r in REGIONS {
@@ -118,10 +131,14 @@ pub fn render_map(elements: &[Element], width: u32, height: u32, cap: usize) -> 
             ));
         }
     }
-    if elements.len() > shown.len() {
+    let hidden = elements.len() - shown.len();
+    if let Some(f) = focus {
         out.push_str(&format!(
-            "\n({} more not shown)",
-            elements.len() - shown.len()
+            "\n(only the {f} is listed; {hidden} elsewhere or cut. Act, or focus \"all\" for the whole screen.)"
+        ));
+    } else if hidden > 0 {
+        out.push_str(&format!(
+            "\n({hidden} more not shown; focus a region to see it in full)"
         ));
     }
     out
@@ -205,14 +222,16 @@ mod tests {
             mk(2, "icon", "", [5, 300, 20, 20]),
             mk(3, "button", "Save", [900, 500, 60, 20]),
         ];
-        let t = render_map(&els, 1920, 1080, 2);
+        let t = render_map(&els, 1920, 1080, 2, None);
         assert!(
             t.contains("top strip: 1")
                 && t.contains("left column: 1")
                 && t.contains("main area: 1")
         );
         assert!(t.contains("[3] button \"Save\" 900,500 60x20") && t.contains("[2] icon"));
-        assert!(!t.contains("[1]") && t.ends_with("(1 more not shown)"));
+        assert!(!t.contains("[1]") && t.contains("(1 more not shown"));
+        let f = render_map(&els, 1920, 1080, 2, Some("main area"));
+        assert!(f.contains("[3] button") && !f.contains("[2]") && f.contains("only the main area"));
     }
 
     #[test]

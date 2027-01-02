@@ -155,3 +155,30 @@ impl Perceiver for Ocr {
             .collect()
     }
 }
+
+/// Everything Kilat can read off a screen without a model: text and controls, merged into one element list.
+pub struct Screen {
+    ocr: Ocr,
+    detector: Detector,
+}
+
+impl Screen {
+    /// Loads both models, fetching them on first use.
+    pub fn load(threads: usize) -> Result<Self, OcrError> {
+        Ok(Self {
+            ocr: Ocr::load(threads)?,
+            detector: Detector::load(threads)?,
+        })
+    }
+}
+
+impl Perceiver for Screen {
+    fn observe(&self, frame: &Frame) -> Vec<Element> {
+        let Ok(img) = decode_image(&frame.jpeg) else {
+            return Vec::new();
+        };
+        let texts = self.ocr.read(&img).unwrap_or_default();
+        let icons = self.detector.detect(&img).unwrap_or_default();
+        compose(&texts, &icons, img.width(), img.height())
+    }
+}

@@ -35,6 +35,39 @@ First-run tips, restore-session prompts, release-note banners, cookie notices an
 own close button or Escape unless the task needs them. A Save As dialog has a file-type filter that can hide or change the file you mean: \
 check it matches the name you type. If a click seems to have done nothing, read what changed before repeating it.";
 
+/// The prompt for a model that sees the screen as a list of elements rather than a screenshot.
+pub fn system_prompt(text_only: bool) -> String {
+    if !text_only {
+        return SYSTEM_PROMPT.to_owned();
+    }
+    let swaps = [
+        (
+            "You control a computer by looking at screenshots. Each turn you get the latest screenshot;",
+            "You control a computer from a text description of its screen; you get no image. Each turn you get a region map and a list of \
+the screen's elements, one per line as [id] role \"name\" x,y WxH, grouped by region (top strip, left column, main area, \
+bottom strip); the list shows the most useful rows first and says how many are cut;",
+        ),
+        (
+            "Coordinates are pixels of the screenshot you were given, origin top-left.",
+            "Act on elements by id: click, type and scroll take \"id\" (the number in the brackets) in place of x and y; ids are valid \
+for the newest list only. Roles: button (has a label), icon (no label found), text (plain text, often not clickable).",
+        ),
+        (
+            "{\"action\":\"zoom\",\"x\":N,\"y\":N,\"w\":N,\"h\":N} (a closer look: your next screenshot is that box enlarged, and coordinates you give then are pixels of the enlarged image)",
+            "{\"action\":\"focus\",\"region\":\"main area\"} (a closer look: your next list shows only that region, in full; \"all\" goes back to the whole screen)",
+        ),
+        ("Example: {\"intent\":\"open the menu\",\"risk\":\"none\",\"action\":\"click\",\"x\":10,\"y\":20}.", "Example: {\"intent\":\"open the menu\",\"risk\":\"none\",\"action\":\"click\",\"id\":12}."),
+        ("Check the next screenshot to confirm", "Check the next list to confirm"),
+        ("after old screenshots are dropped", "after old lists are dropped"),
+    ];
+    let mut p = SYSTEM_PROMPT.to_owned();
+    for (from, to) in swaps {
+        debug_assert!(p.contains(from), "system prompt no longer contains: {from}");
+        p = p.replace(from, to);
+    }
+    p
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     User,
@@ -174,6 +207,8 @@ pub struct OpenAiConfig {
     pub api_key: Option<String>,
     /// Ask for the action as a tool call. Off for models without tool calling: the action then comes back as JSON text.
     pub tool_calls: bool,
+    /// The model is given a list of screen elements and no screenshot: the prompt says so and offers `focus`, not `zoom`.
+    pub text_only: bool,
     pub timeout: Duration,
 }
 
@@ -287,7 +322,11 @@ impl OpenAiProvider {
 impl Provider for OpenAiProvider {
     async fn decide(&self, messages: &[Message]) -> Result<Decided, ProviderError> {
         let reply = self
-            .ask(&self.request_body(&format!("{SYSTEM_PROMPT}{}", self.tips), messages, true))
+            .ask(&self.request_body(
+                &format!("{}{}", system_prompt(self.cfg.text_only), self.tips),
+                messages,
+                true,
+            ))
             .await?;
         parse_reply(&reply)
     }
@@ -351,12 +390,12 @@ fn action_tool() -> Value {
         "parameters": {"type": "object", "required": ["intent", "risk", "action"], "properties": {
             "intent": {"type": "string"},
             "risk": {"type": "string", "enum": ["none", "low", "destructive", "sending", "spending"]},
-            "action": {"type": "string", "enum": ["click", "drag", "scroll", "type", "key", "wait", "zoom", "done", "fail", "ask"]},
+            "action": {"type": "string", "enum": ["click", "drag", "scroll", "type", "key", "wait", "zoom", "focus", "done", "fail", "ask"]},
             "x": {"type": "integer"}, "y": {"type": "integer"}, "id": {"type": "integer"},
             "button": {"type": "string", "enum": ["left", "right"]}, "double": {"type": "boolean"},
             "from_x": {"type": "integer"}, "from_y": {"type": "integer"}, "to_x": {"type": "integer"}, "to_y": {"type": "integer"},
             "w": {"type": "integer"}, "h": {"type": "integer"}, "steps": {"type": "integer"}, "text": {"type": "string"}, "keys": {"type": "string"}, "ms": {"type": "integer"},
-            "plan": {"type": "string"},
+            "plan": {"type": "string"}, "region": {"type": "string"},
             "then": {"type": "array", "maxItems": 3, "items": {"type": "object"}}, "summary": {"type": "string"}, "reason": {"type": "string"}, "question": {"type": "string"}
         }}
     }})
@@ -518,6 +557,7 @@ mod tests {
             model: "m".into(),
             api_key: Some("k".into()),
             tool_calls,
+            text_only: false,
             timeout: Duration::from_secs(5),
         })
         .unwrap()
@@ -736,12 +776,25 @@ mod tests {
     }
 
     #[test]
+    fn the_text_prompt_swaps_every_screenshot_phrase_for_the_list() {
+        let t = system_prompt(true);
+        assert!(
+            t.contains("you get no image")
+                && t.contains("\"action\":\"focus\"")
+                && t.contains("\"id\":12")
+        );
+        assert!(!t.contains("zoom") && !t.contains("screenshot"));
+        assert_eq!(system_prompt(false), SYSTEM_PROMPT);
+    }
+
+    #[test]
     fn the_api_key_never_shows_in_debug_output() {
         let cfg = OpenAiConfig {
             base_url: "http://x/v1".into(),
             model: "m".into(),
             api_key: Some("sk-very-secret".into()),
             tool_calls: true,
+            text_only: false,
             timeout: Duration::from_secs(1),
         };
         assert!(!format!("{cfg:?}").contains("sk-very-secret"));

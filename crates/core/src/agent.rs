@@ -14,7 +14,7 @@ use tokio::sync::Notify;
 use crate::action::{Action, ActionError, Proposal, Risk, Step};
 use crate::computer::{Computer, ComputerError, Frame, InputAction};
 use crate::geometry::Scale;
-use crate::perceive::{element_action, render, Element, Perceiver};
+use crate::perceive::{element_action, render, render_map, Element, Perceiver};
 use crate::policy::{gate, Gate};
 use crate::provider::{Message, Part, Price, Provider, ProviderError, Role, UsageMeter, Verdict};
 
@@ -23,6 +23,8 @@ const MAX_INVALID: u32 = 2;
 /// The same click, drag or text this many times in a row earns a nudge. Keys and scrolls repeat on purpose (Down five times).
 /// Zoom looks that do not use up a step, so a closer look never costs the model its budget.
 const MAX_FREE_LOOKS: u32 = 8;
+/// Rows of the element list a text-only model sees before it must focus a region.
+const MAP_CAP: usize = 40;
 const REPEAT_NUDGE: u32 = 3;
 const BATCH_STOPPED: &str = "Part of your batch was not run: an action after the first needed a person's answer or was not a plain click, key or text. Look at the screen and continue from there.";
 const NUDGE: &str = "You have sent the same action three times and it did not get you further. Try a different target or route.";
@@ -360,6 +362,8 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
     // a zoom asked for last step: the box to show enlarged now, and how many looks have not cost a step
     let mut zoom_next: Option<[u32; 4]> = None;
     let mut free_looks = 0u32;
+    // a focus asked for last step: the one region the next element list shows
+    let mut focus_next: Option<String> = None;
     // the elements listed at this step (ids are numbered across the whole session and valid for one observation)
     let mut elements: Vec<Element> = Vec::new();
     let mut next_id = 0u32;
@@ -422,6 +426,7 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
             frame.height,
             !turns.is_empty(),
             budget.relative_coords,
+            live.text_only,
         );
         if let Some(v) = &view {
             text.push('\n');
@@ -448,7 +453,18 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                 next_id += 1;
                 e.id = next_id;
             }
-            listing = Some(render(&elements, live.text_only));
+            let focus = focus_next.take().filter(|f| f != "all");
+            listing = Some(if live.text_only {
+                render_map(
+                    &elements,
+                    frame.width,
+                    frame.height,
+                    MAP_CAP,
+                    focus.as_deref(),
+                )
+            } else {
+                render(&elements, false)
+            });
         }
         last_shown = Some(shown.clone());
         turns.push(Turn {
@@ -517,6 +533,7 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
             (_, Action::Zoom { .. }) if budget.relative_coords || live.text_only => {
                 Err(ActionError::NoZoom)
             }
+            (_, Action::Focus { .. }) if !live.text_only => Err(ActionError::NoFocus),
             _ if proposal.id.is_some() => {
                 target(&mut proposal, &elements, &scale).map(|(step, pre)| {
                     before_click = pre;
@@ -598,6 +615,10 @@ async fn steer_loop<C: Computer, P: Provider, F: Confirmer>(
                     Step::Ask(question) => {
                         last_look(computer, step, &mut observe).await;
                         return finish(step, Halt::Asked(question), &mut observe);
+                    }
+                    Step::Focus(region) => {
+                        focus_next = Some(region);
+                        free_looks = (free_looks + 1).min(MAX_FREE_LOOKS);
                     }
                     Step::Zoom(rect) => {
                         zoom_next = Some(rect);
@@ -809,7 +830,22 @@ fn retry_turn(turns: &mut Vec<Turn>, reply: String, complaint: String) {
     }
 }
 
-fn observation_text(step: u32, w: u32, h: u32, follow_up: bool, relative: bool) -> String {
+fn observation_text(
+    step: u32,
+    w: u32,
+    h: u32,
+    follow_up: bool,
+    relative: bool,
+    text_only: bool,
+) -> String {
+    if text_only {
+        let lead = if follow_up {
+            format!("Step {step}: the screen")
+        } else {
+            "The screen".to_owned()
+        };
+        return format!("{lead} ({w}x{h}). There is no screenshot; the element list is your view.");
+    }
     let (shot, hint) = if relative {
         let max = RELATIVE_GRID - 1;
         (
@@ -1213,6 +1249,58 @@ mod tests {
             !texts.iter().any(|t| t.contains("[1] button")),
             "the first list's ids are dead"
         );
+    }
+
+    #[tokio::test]
+    async fn focus_narrows_the_next_list_for_free_and_a_bad_region_is_a_complaint() {
+        let focus = |r: &str| prop(Risk::None, Action::Focus { region: r.into() });
+        let p = Scripted::new(vec![
+            Ok(focus("nowhere")),
+            Ok(focus("Main Area")),
+            Ok(done()),
+        ]);
+        let (out, _, events) = go_text_only(&p).await;
+        assert_eq!(out.halt, Halt::Done("finished".into()));
+        let texts = |i: usize| -> String {
+            p.seen.borrow()[i]
+                .iter()
+                .flat_map(|m| m.parts.iter())
+                .filter_map(|x| match x {
+                    Part::Text(t) => Some(t.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert!(texts(1).contains("no such region"));
+        assert!(texts(2).contains("only the main area is listed"));
+        // the bad region and the good one were free looks: the run used 3 decisions but the step budget is untouched
+        assert!(events.iter().any(|e| matches!(e, Event::Halted { .. })));
+    }
+
+    #[tokio::test]
+    async fn focus_without_the_element_list_is_refused() {
+        let p = Scripted::new(vec![
+            Ok(prop(
+                Risk::None,
+                Action::Focus {
+                    region: "all".into(),
+                },
+            )),
+            Ok(done()),
+        ]);
+        let (out, _, _) = go(&p, budget()).await;
+        assert_eq!(out.halt, Halt::Done("finished".into()));
+        let seen = p.seen.borrow();
+        let said: String = seen[1]
+            .iter()
+            .flat_map(|m| m.parts.iter())
+            .filter_map(|x| match x {
+                Part::Text(t) => Some(t.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(said.contains("focus needs the element list"));
     }
 
     #[tokio::test]

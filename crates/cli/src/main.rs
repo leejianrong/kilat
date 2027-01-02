@@ -191,6 +191,9 @@ struct ModelArgs {
     /// The model answers with coordinates on a 1000x1000 grid over the screen, not in pixels (Qwen-VL does).
     #[arg(long)]
     relative_coords: bool,
+    /// Give the model no screenshot: OCR and a detector list the screen's elements, and it acts on them by id.
+    #[arg(long)]
+    text_only: bool,
     #[command(flatten)]
     limits: Limits,
 }
@@ -203,6 +206,7 @@ impl ModelArgs {
             model: self.model.clone().unwrap_or_default(),
             no_tools: self.no_tools,
             relative_coords: self.relative_coords,
+            text_only: self.text_only,
             max_cost: None,
             price: None,
             debrief: false,
@@ -283,7 +287,7 @@ async fn run_task<C: Computer, F: Confirmer>(
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join("trace.jsonl");
     let mut trace = std::fs::File::create(&path).map_err(|e| e.to_string())?;
-    let header = serde_json::json!({"task": req.task, "model": cfg.model, "base_url": cfg.base_url, "started_ms": id.parse::<u128>().unwrap_or(0), "version": env!("KILAT_VERSION"), "system_prompt": kilat_core::SYSTEM_PROMPT});
+    let header = serde_json::json!({"task": req.task, "model": cfg.model, "base_url": cfg.base_url, "started_ms": id.parse::<u128>().unwrap_or(0), "version": env!("KILAT_VERSION"), "system_prompt": kilat_core::system_prompt(req.text_only)});
     writeln!(trace, "{header}").map_err(|e| e.to_string())?;
     eprintln!("trace: {}", path.display());
 
@@ -787,7 +791,7 @@ fn perceive(
         for (i, e) in elements.iter_mut().enumerate() {
             e.id = i as u32 + 1;
         }
-        let text = kilat_core::perceive::render_map(&elements, w, h, 40);
+        let text = kilat_core::perceive::render_map(&elements, w, h, 40, None);
         println!("{text}");
         eprintln!("~{} tokens", text.len() / 4);
         let marks: Vec<_> = elements.iter().map(|e| (e.bounds, Some(e.id))).collect();
